@@ -1,50 +1,53 @@
 # game‑ps2‑ (New‑Game‑Assassin‑s‑By‑Clauss)
-> Fan‑made Assassin’s Creed prototype (Logic test build for Termux / GitHub Actions, future port to PS2)
+
+> Homebrew 2D nature walk for PlayStation 2, built with gsKit and the PS2SDK.
 
 ## ⚠️ Important Notice
+
 This is a fan‑made project for personal development and testing only. **Not for sale or commercial distribution.** Not affiliated with Ubisoft.
 
-## 🎮 Features (Prototype)
-✅ Player state system (Idle / Walk / Run / Crouch / Climb / Look around)
-✅ Silent‑kill finishers
-‑ Finisher 1: Back silent kill
-‑ Finisher 2: Back fast kill
-‑ Finisher 3: Side kill
-‑ Finisher 4: Grass hidden kill
-✅ Guard NPC alert system (0 = Calm / 1 = Suspicious / 2 = Chase)
+## 🎮 What the game is
+
+**Valley Walk** is a slow 2D side‑view exploration game. You walk through a green valley at golden hour: hills, mountains, clouds, birds, trees, flowers, a river and a wooden bridge. There are no enemies and no fighting.
+
+Your goal is to find three viewpoint gates. When you reach all three, the mission is complete.
 
 ## 🕹️ Controls (PS2)
-- D-pad / left stick: Move
-- Right stick: Turn camera
-- R1: Run
+
+- D‑pad left / right or left stick: Walk
 - Cross: Jump
-- Triangle: Climb / grab ledge
-- Square: Silent kill (close range, from behind a guard)
-- SELECT: Next city
-- START: Next historical era
+- R1: Run
+- (no other buttons are needed)
 
-Guards patrol the streets. A yellow marker means a guard is suspicious. A red marker means the guard is chasing you. Guards turn red when they chase.
+## 🎯 Goal and on‑screen text
 
-## 🎯 Mission
-Remove all 6 guards with silent kills. Walk up behind a guard and press Square.
+- Top left: the game title and `VIEWPOINTS n/3`, your progress.
+- Middle of the screen at the start: `VISIT 3 VIEWPOINTS`, the goal.
+- Bottom: `D-PAD WALK  CROSS JUMP  R1 RUN`, the controls.
+- Gold frame and `MISSION COMPLETE`: all three viewpoints found.
+- Red frame and `CAUGHT BY THE RIVER`: you stood in the river too long.
+- After a win or a catch, the walk starts again on its own.
 
-- Top-left squares: one per guard. They turn green after each kill.
-- Top bar: your detection. It rises while a guard sees you and turns red when he chases.
-- Yellow beam: points to the nearest guard.
-- A chasing guard that reaches you catches you. The screen gets a red frame and the mission restarts.
-- When all guards are down the screen gets a gold frame, then a new mission starts.
-
-A failed or finished mission restarts on its own. You start again at the city entrance.
+The river is a soft hazard, not an enemy. Cross it on the wooden bridge. If you step into the water, the current pushes you and you must jump out quickly.
 
 ## 🛠️ Build
-### Local (Termux Android)
+
+### GitHub Actions
+
+Push to `main` or to the `freebuff` branch, or run the `MUEANG ISARA PS2 Boot Build` workflow by hand. The workflow builds `MueangIsara.elf` in the `ps2dev/ps2dev` container and uploads it as an artifact.
+
+### Local
+
 ```bash
-pkg update
-pkg upgrade
-pkg install gcc make git
 git clone https://github.com/Mkookvfh/game‑ps2‑.git
-cd game‑ps2‑
+cd game-ps2-
 make
 ```
 
 `make` needs the PS2DEV SDK and gsKit (`$PS2SDK`, `$GSKIT`). The build makes `MueangIsara.elf`. Run it on a PS2 or in PCSX2.
+
+## 📁 Layout
+
+- `src/scene3d.c` — the whole 2D game: sky, terrain, river, bridge, trees, player, bitmap font and HUD.
+- `src/world.c`, `src/world.h` — old city/era data, not used by the current build.
+- `.github/workflows/build.yml` — PS2 ELF build.
