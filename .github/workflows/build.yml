@@ -3,7 +3,9 @@ name: MUEANG ISARA PS2 Boot Build
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - freebuff/fb245ac40f118c37dc1bc44f
     paths:
       - 'src/**'
       - 'Makefile'
