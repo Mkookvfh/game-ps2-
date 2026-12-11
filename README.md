@@ -28,7 +28,7 @@ Your goal is to find three viewpoint gates. When you reach all three, the missio
 - Red frame and `CAUGHT BY THE RIVER`: you stood in the river too long.
 - After a win or a catch, the walk starts again on its own.
 
-The river is a soft hazard, not an enemy. Cross it on the wooden bridge. If you step into the water, the current pushes you and you must jump out quickly.
+The river is a soft hazard, not an enemy. Walk onto the wooden bridge. The far end of the bridge is broken, so jump the short gap. If you fall in the water, the current pulls you and you must jump out quickly. Deep water for about one second counts as caught.
 
 ## 🛠️ Build
 

@@ -22,12 +22,12 @@
 #define CAM_OFFSET   250.0f
 
 #define RIVER_LEFT   1180.0f
-#define RIVER_RIGHT  1400.0f
-#define RIVER_BED    404.0f
-#define WATER_Y      384.0f
-#define BRIDGE_LEFT  1236.0f
-#define BRIDGE_RIGHT 1334.0f
-#define BRIDGE_Y     378.0f
+#define RIVER_RIGHT  1420.0f
+#define RIVER_BED    392.0f
+#define WATER_Y      366.0f
+#define BRIDGE_LEFT  1180.0f
+#define BRIDGE_RIGHT 1376.0f
+#define BRIDGE_Y     352.0f
 
 #define Z_BACK  1
 #define Z_HUD   2
@@ -248,13 +248,25 @@ static float ground_y(float x)
         sinf(x * 0.0087f) * 7.0f;
 }
 
+static int over_river(float x)
+{
+    return x > RIVER_LEFT && x < RIVER_RIGHT;
+}
+
 static float support_y(float x)
 {
-    if(x > RIVER_LEFT && x < RIVER_RIGHT) {
+    if(over_river(x)) {
         if(x > BRIDGE_LEFT && x < BRIDGE_RIGHT)
             return BRIDGE_Y;
 
         return RIVER_BED;
+    }
+
+    /* Gentle far bank so the walker can climb out of the water */
+    if(x >= RIVER_RIGHT && x < RIVER_RIGHT + 36.0f) {
+        float t = (x - RIVER_RIGHT) / 36.0f;
+
+        return RIVER_BED + (ground_y(x) - RIVER_BED) * t;
     }
 
     return ground_y(x);
@@ -266,7 +278,8 @@ static float support_y(float x)
 
 static void draw_sky(GSGLOBAL *gs)
 {
-    int bands = 16;
+    int bands = 24;
+    float sky_bottom = 420.0f;
 
     for(int i=0; i<bands; i++) {
         float t = (float)i / (float)(bands - 1);
@@ -279,14 +292,33 @@ static void draw_sky(GSGLOBAL *gs)
         if(g > 255) g = 255;
         if(b > 255) b = 255;
 
-        float y1 = (float)i * 300.0f / bands;
-        float y2 = (float)(i + 1) * 300.0f / bands + 1.0f;
+        float y1 = (float)i * sky_bottom / bands;
+        float y2 = (float)(i + 1) * sky_bottom / bands;
 
         rect(
             gs,
             0.0f, y1,
             SCREEN_W, y2,
-            GS_SETREG_RGBAQ(r, g, b, 0x80, 0)
+            GS_SETREG_RGBAQ(r, g, b, 0xFF, 0)
+        );
+    }
+}
+
+static void draw_disc(
+    GSGLOBAL *gs,
+    float cx,
+    float cy,
+    float radius,
+    u64 color
+) {
+    for(float dy = -radius; dy <= radius; dy += 1.0f) {
+        float span = sqrtf(radius * radius - dy * dy);
+
+        rect(
+            gs,
+            cx - span, cy + dy,
+            cx + span, cy + dy + 1.0f,
+            color
         );
     }
 }
@@ -296,13 +328,15 @@ static void draw_sun(GSGLOBAL *gs)
     float cx = 470.0f;
     float cy = 128.0f;
 
-    u64 glow1 = GS_SETREG_RGBAQ(255, 214, 140, 0x60, 0);
-    u64 glow2 = GS_SETREG_RGBAQ(255, 236, 180, 0x70, 0);
-    u64 core  = GS_SETREG_RGBAQ(255, 248, 214, 0x80, 0);
+    u64 glow1 = GS_SETREG_RGBAQ(255, 214, 140, 0x28, 0);
+    u64 glow2 = GS_SETREG_RGBAQ(255, 232, 168, 0x38, 0);
+    u64 glow3 = GS_SETREG_RGBAQ(255, 244, 198, 0x50, 0);
+    u64 core  = GS_SETREG_RGBAQ(255, 250, 222, 0xFF, 0);
 
-    tri(gs, cx-120, cy+58, cx+120, cy+58, cx, cy-120, glow1);
-    tri(gs, cx-78, cy+44, cx+78, cy+44, cx, cy-78, glow2);
-    tri(gs, cx-34, cy+30, cx+34, cy+30, cx, cy-34, core);
+    draw_disc(gs, cx, cy, 96.0f, glow1);
+    draw_disc(gs, cx, cy, 66.0f, glow2);
+    draw_disc(gs, cx, cy, 44.0f, glow3);
+    draw_disc(gs, cx, cy, 26.0f, core);
 }
 
 static void draw_cloud(GSGLOBAL *gs, float x, float y, float s, u64 color)
@@ -412,16 +446,16 @@ static void draw_ground(GSGLOBAL *gs)
         float wx = camera_x + x;
         float top = support_y(wx);
 
-        if(top < 440.0f) {
+        if(!over_river(wx) && top < 440.0f) {
             rect(gs, x, top, x + 9.0f, top + 7.0f, grass_top);
             rect(gs, x, top + 7.0f, x + 9.0f, top + 16.0f, grass_mid);
         }
 
-        float soil_top = top + 16.0f;
+        float soil_top = over_river(wx) ? RIVER_BED : top + 16.0f;
 
         if(soil_top < 448.0f) {
-            rect(gs, x, soil_top, x + 9.0f, 404.0f, soil);
-            rect(gs, x, 404.0f, x + 9.0f, 448.0f, soil_dark);
+            rect(gs, x, soil_top, x + 9.0f, 410.0f, soil);
+            rect(gs, x, 410.0f, x + 9.0f, 448.0f, soil_dark);
         }
     }
 }
@@ -438,10 +472,10 @@ static void draw_river(GSGLOBAL *gs)
     u64 water_light = GS_SETREG_RGBAQ(96, 168, 190, 0x80, 0);
     u64 bank = GS_SETREG_RGBAQ(78, 112, 70, 0x80, 0);
 
-    rect(gs, left - 14.0f, RIVER_BED - 6.0f, left + 6.0f, 448.0f, bank);
-    rect(gs, right - 6.0f, RIVER_BED - 6.0f, right + 14.0f, 448.0f, bank);
+    rect(gs, left - 16.0f, RIVER_BED - 10.0f, left + 4.0f, 448.0f, bank);
+    rect(gs, right - 4.0f, RIVER_BED - 10.0f, right + 16.0f, 448.0f, bank);
 
-    rect(gs, left, WATER_Y, right, RIVER_BED + 4.0f, water);
+    rect(gs, left, WATER_Y, right, RIVER_BED + 6.0f, water);
 
     for(int i=0; i<9; i++) {
         float y = WATER_Y + 3.0f + (float)i * 2.4f;
@@ -468,17 +502,23 @@ static void draw_bridge(GSGLOBAL *gs)
     u64 wood_dark = GS_SETREG_RGBAQ(100, 68, 40, 0x80, 0);
     u64 rail = GS_SETREG_RGBAQ(120, 82, 48, 0x80, 0);
 
+    /* Deck: it stops short of the far bank, so there is a gap to jump */
     rect(gs, left, BRIDGE_Y, right, BRIDGE_Y + 10.0f, wood);
 
     for(float x=left; x<right; x+=14.0f) {
         rect(gs, x, BRIDGE_Y, x + 2.0f, BRIDGE_Y + 12.0f, wood_dark);
     }
 
-    rect(gs, left, BRIDGE_Y - 26.0f, left + 5.0f, BRIDGE_Y + 10.0f, rail);
-    rect(gs, right - 5.0f, BRIDGE_Y - 26.0f, right, BRIDGE_Y + 10.0f, rail);
-    rect(gs, left, BRIDGE_Y - 26.0f, right, BRIDGE_Y - 20.0f, rail);
+    /* Posts down into the water */
+    for(float x=left+30.0f; x<right-10.0f; x+=54.0f) {
+        rect(gs, x, BRIDGE_Y + 8.0f, x + 5.0f, RIVER_BED + 6.0f, wood_dark);
+    }
 
-    for(float x=left+20.0f; x<right-10.0f; x+=26.0f) {
+    /* Left rail, the far end has no rail: it is broken */
+    rect(gs, left, BRIDGE_Y - 26.0f, left + 5.0f, BRIDGE_Y + 10.0f, rail);
+    rect(gs, left, BRIDGE_Y - 26.0f, right - 8.0f, BRIDGE_Y - 20.0f, rail);
+
+    for(float x=left+20.0f; x<right-40.0f; x+=26.0f) {
         rect(gs, x, BRIDGE_Y - 26.0f, x + 4.0f, BRIDGE_Y, rail);
     }
 }
@@ -789,10 +829,15 @@ static void update_player(void)
 
     player_running = running && move != 0;
 
-    float speed = player_running ? 3.4f : 1.7f;
+    float speed = player_running ? 4.0f : 2.1f;
 
     if(move != 0) {
-        player_x += (float)move * speed;
+        float nx = player_x + (float)move * speed;
+
+        /* Block a step up that is too tall, allow a step down */
+        if(!player_on_ground || support_y(nx) >= player_y - 24.0f)
+            player_x = nx;
+
         player_facing = move;
         walk_anim += player_running ? 0.34f : 0.20f;
     }
@@ -808,7 +853,7 @@ static void update_player(void)
 
     /* Jump */
     if(jump_pressed && player_on_ground) {
-        player_vy = -8.6f;
+        player_vy = -9.0f;
         player_on_ground = 0;
     }
 
@@ -827,14 +872,22 @@ static void update_player(void)
         player_on_ground = 0;
     }
 
-    /* Water hazard: stand in the river too long */
-    int in_river = player_x > RIVER_LEFT && player_x < RIVER_RIGHT &&
-                   !(player_x > BRIDGE_LEFT && player_x < BRIDGE_RIGHT) &&
+    /* Water hazard: stand in the river too long.
+       Standing on the wooden deck is safe, the water under it is not. */
+    int on_deck = player_x > BRIDGE_LEFT && player_x < BRIDGE_RIGHT &&
+                  player_y < BRIDGE_Y + 4.0f;
+
+    int in_river = over_river(player_x) && !on_deck &&
                    player_y > WATER_Y - 2.0f;
 
     if(in_river) {
         water_time += 1.0f;
-        player_x -= 0.8f;
+
+        /* Slow current pulls the walker down stream */
+        float nx = player_x - 0.5f;
+
+        if(support_y(nx) >= player_y - 6.0f)
+            player_x = nx;
     }
     else {
         water_time -= 2.0f;
@@ -927,8 +980,8 @@ static void draw_hud(GSGLOBAL *gs)
 
     /* Goal hint at the start */
     if(hint_timer > 0.0f && game_state == GAME_PLAY) {
-        rect(gs, 120.0f, 300.0f, 520.0f, 344.0f, panel);
-        draw_text_center(gs, "VISIT 3 VIEWPOINTS", 312.0f, 2.0f, gold);
+        rect(gs, 168.0f, 160.0f, 474.0f, 198.0f, panel);
+        draw_text_center(gs, "VISIT 3 VIEWPOINTS", 171.0f, 2.0f, gold);
     }
 
     /* Controls */
