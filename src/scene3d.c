@@ -6,6 +6,7 @@
 #include <math.h>
 #include <sifrpc.h>
 #include <loadfile.h>
+#include <stdio.h>
 #include "world.h"
 
 #define CENTER_X 320.0f
@@ -2242,10 +2243,41 @@ v[i].z = player_z - tx*sn + local_z*cs;
    PLAYER MODEL V1
    ========================================= */
 
+/* =========================================
+   MUEANG ISARA - GUARDS AND STEALTH V1
+   ========================================= */
+
+#define GUARD_COUNT 6
+
+typedef struct {
+    float ax, az;
+    float bx, bz;
+    float t;
+    float dir;
+    float x, z;
+    float yaw;
+    float alert;
+    float walk_time;
+    int alive;
+    int chasing;
+} Guard;
+
+static Guard guards[GUARD_COUNT];
+static int kill_flash = 0;
+
+static const float guard_paths[GUARD_COUNT][4] = {
+    {-1.00f, -1.0f, -1.00f,  4.2f},
+    { 1.20f, 11.0f,  1.20f, 14.0f},
+    {-3.00f,  8.0f,  3.00f,  8.0f},
+    {-3.35f,  2.0f, -3.35f,  6.0f},
+    { 3.35f, 10.0f,  3.35f, 14.0f},
+    { 0.60f, 18.5f,  0.60f, 22.5f}
+};
+
 /* Cinematic Shadows V1 - Player Ground Shadow */
 static void draw_player_shadow(GSGLOBAL *gs)
 {
-    float shadow_y = -1.51f;
+    float shadow_y = -1.47f;
 
     float radius_x = 0.42f;
     float radius_z = 0.24f;
@@ -2541,6 +2573,563 @@ draw_player_part(
         0.0f,0.0f,0.0f,
         hood,coat_side,coat_top
     );
+}
+
+/* Guard low poly part at a world position */
+static void draw_guard_part(
+    GSGLOBAL *gs,
+    float bx, float bz, float yaw, float by,
+    float cx, float cy, float cz,
+    float hx, float hy, float hz,
+    float angle,
+    float pivot_x, float pivot_y,
+    u64 front_color,
+    u64 side_color,
+    u64 top_color
+) {
+    float cs = cosf(yaw);
+    float sn = sinf(yaw);
+
+    float ac = cosf(angle);
+    float as = sinf(angle);
+
+    Vec3 v[8];
+
+    const float sx[8] = {
+        -1, 1, 1, -1, -1, 1, 1, -1
+    };
+
+    const float sy[8] = {
+        -1, -1, 1, 1, -1, -1, 1, 1
+    };
+
+    const float sz[8] = {
+        -1, -1, -1, -1, 1, 1, 1, 1
+    };
+
+    for(int i=0; i<8; i++) {
+        float lx = cx + sx[i]*hx;
+        float ly = cy + sy[i]*hy;
+
+        float rx = lx - pivot_x;
+        float ry = ly - pivot_y;
+
+        float tx = rx*ac - ry*as + pivot_x;
+        float ty = rx*as + ry*ac + pivot_y;
+
+        float local_z = cz + sz[i]*hz;
+
+        v[i].x = bx + tx*cs + local_z*sn;
+        v[i].y = by + ty;
+        v[i].z = bz - tx*sn + local_z*cs;
+    }
+
+    /* Front */
+    draw_triangle(gs,v[4],v[5],v[6],front_color);
+    draw_triangle(gs,v[4],v[6],v[7],front_color);
+
+    /* Back */
+    draw_triangle(gs,v[0],v[2],v[1],side_color);
+    draw_triangle(gs,v[0],v[3],v[2],side_color);
+
+    /* Left */
+    draw_triangle(gs,v[0],v[4],v[7],side_color);
+    draw_triangle(gs,v[0],v[7],v[3],side_color);
+
+    /* Right */
+    draw_triangle(gs,v[1],v[2],v[6],side_color);
+    draw_triangle(gs,v[1],v[6],v[5],side_color);
+
+    /* Top */
+    draw_triangle(gs,v[3],v[7],v[6],top_color);
+    draw_triangle(gs,v[3],v[6],v[2],top_color);
+
+    /* Bottom */
+    draw_triangle(gs,v[0],v[1],v[5],side_color);
+    draw_triangle(gs,v[0],v[5],v[4],side_color);
+}
+
+static void draw_guard(GSGLOBAL *gs, const Guard *g)
+{
+    const float by = -1.5f;
+
+    /* Knocked out guard: flat body on the ground */
+    if(!g->alive) {
+        u64 body = GS_SETREG_RGBAQ(70,28,26,0x80,0);
+        u64 head = GS_SETREG_RGBAQ(190,135,95,0x80,0);
+
+        Vec3 a={g->x-0.40f,-1.44f,g->z-0.65f};
+        Vec3 b={g->x+0.40f,-1.44f,g->z-0.65f};
+        Vec3 c={g->x+0.40f,-1.44f,g->z+0.65f};
+        Vec3 d={g->x-0.40f,-1.44f,g->z+0.65f};
+
+        draw_triangle(gs,a,b,c,body);
+        draw_triangle(gs,a,c,d,body);
+
+        Vec3 h1={g->x-0.22f,-1.43f,g->z+0.45f};
+        Vec3 h2={g->x+0.22f,-1.43f,g->z+0.45f};
+        Vec3 h3={g->x+0.22f,-1.43f,g->z+0.85f};
+        Vec3 h4={g->x-0.22f,-1.43f,g->z+0.85f};
+
+        draw_triangle(gs,h1,h2,h3,head);
+        draw_triangle(gs,h1,h3,h4,head);
+        return;
+    }
+
+    u64 coat, coat_side, coat_top;
+
+    if(g->chasing) {
+        /* Red - chasing */
+        coat = GS_SETREG_RGBAQ(150,38,30,0x80,0);
+        coat_side = GS_SETREG_RGBAQ(100,24,20,0x80,0);
+        coat_top = GS_SETREG_RGBAQ(190,70,45,0x80,0);
+    }
+    else if(g->alert > 0.15f) {
+        /* Yellow - suspicious */
+        coat = GS_SETREG_RGBAQ(150,120,45,0x80,0);
+        coat_side = GS_SETREG_RGBAQ(105,82,30,0x80,0);
+        coat_top = GS_SETREG_RGBAQ(180,150,70,0x80,0);
+    }
+    else {
+        /* Grey blue - calm */
+        coat = GS_SETREG_RGBAQ(58,64,82,0x80,0);
+        coat_side = GS_SETREG_RGBAQ(40,44,58,0x80,0);
+        coat_top = GS_SETREG_RGBAQ(90,100,125,0x80,0);
+    }
+
+    const u64 trousers =
+        GS_SETREG_RGBAQ(32,32,38,0x80,0);
+
+    const u64 skin =
+        GS_SETREG_RGBAQ(190,135,95,0x80,0);
+
+    const u64 helmet =
+        GS_SETREG_RGBAQ(120,115,105,0x80,0);
+
+    float swing = sinf(g->walk_time) *
+        (g->chasing ? 0.55f : 0.30f);
+
+    /* Legs */
+    draw_guard_part(
+        gs,g->x,g->z,g->yaw,by,
+        -0.15f,-0.78f,0.0f,
+        0.12f,0.34f,0.14f,
+        swing,-0.15f,-0.46f,
+        trousers,trousers,trousers
+    );
+
+    draw_guard_part(
+        gs,g->x,g->z,g->yaw,by,
+        0.15f,-0.78f,0.0f,
+        0.12f,0.34f,0.14f,
+        -swing,0.15f,-0.46f,
+        trousers,trousers,trousers
+    );
+
+    /* Torso */
+    draw_guard_part(
+        gs,g->x,g->z,g->yaw,by,
+        0.0f,-0.03f,0.0f,
+        0.38f,0.55f,0.21f,
+        0.0f,0.0f,0.0f,
+        coat,coat_side,coat_top
+    );
+
+    /* Arms */
+    draw_guard_part(
+        gs,g->x,g->z,g->yaw,by,
+        -0.47f,0.02f,0.0f,
+        0.11f,0.34f,0.13f,
+        -swing,-0.40f,0.38f,
+        coat,coat_side,coat_top
+    );
+
+    draw_guard_part(
+        gs,g->x,g->z,g->yaw,by,
+        0.47f,0.02f,0.0f,
+        0.11f,0.34f,0.13f,
+        swing,0.40f,0.38f,
+        coat,coat_side,coat_top
+    );
+
+    /* Head and helmet */
+    draw_guard_part(
+        gs,g->x,g->z,g->yaw,by,
+        0.0f,0.88f,0.0f,
+        0.20f,0.24f,0.18f,
+        0.0f,0.0f,0.0f,
+        skin,skin,skin
+    );
+
+    draw_guard_part(
+        gs,g->x,g->z,g->yaw,by,
+        0.0f,1.13f,0.0f,
+        0.23f,0.12f,0.21f,
+        0.0f,0.0f,0.0f,
+        helmet,coat_side,helmet
+    );
+}
+
+static void guards_init(void)
+{
+    for(int i=0; i<GUARD_COUNT; i++) {
+        Guard *g = &guards[i];
+
+        g->ax = guard_paths[i][0];
+        g->az = guard_paths[i][1];
+        g->bx = guard_paths[i][2];
+        g->bz = guard_paths[i][3];
+
+        g->t = (i & 1) ? 1.0f : 0.0f;
+        g->dir = (i & 1) ? -1.0f : 1.0f;
+
+        g->x = g->ax + (g->bx - g->ax) * g->t;
+        g->z = g->az + (g->bz - g->az) * g->t;
+
+        g->yaw = atan2f(g->bx - g->ax, g->bz - g->az);
+        g->alert = 0.0f;
+        g->walk_time = (float)i;
+        g->alive = 1;
+        g->chasing = 0;
+    }
+}
+
+/* =========================================
+   MUEANG ISARA - MISSION LOOP V1
+   Goal: remove all guards without being caught
+   ========================================= */
+
+static int mission_kills = 0;
+static int mission_failed = 0;
+static int mission_won = 0;
+static float mission_timer = 0.0f;
+static float mission_detection = 0.0f;
+static float mission_banner = 0.0f;
+
+static void mission_restart(void)
+{
+    guards_init();
+
+    mission_kills = 0;
+    mission_failed = 0;
+    mission_won = 0;
+    mission_timer = 0.0f;
+    mission_detection = 0.0f;
+    mission_banner = 0.0f;
+
+    player_x = 0.0f;
+    player_z = 3.0f;
+    player_y = 0.0f;
+    player_yaw = 0.0f;
+    camera_yaw = 0.0f;
+    camera_pitch = 0.12f;
+
+    jump_velocity = 0.0f;
+    is_jumping = 0;
+    is_climbing = 0;
+    climb_timer = 0.0f;
+    is_hanging = 0;
+    is_mantling = 0;
+    hanging_on_side = 0;
+    body_bob = 0.0f;
+    body_sway = 0.0f;
+
+    printf("[Mueang Isara] Mission start\n");
+}
+
+static void update_guards(void)
+{
+    static int initialized = 0;
+    static int square_prev = 0;
+
+    float max_alert = 0.0f;
+    int caught = 0;
+
+    if(!initialized) {
+        guards_init();
+        initialized = 1;
+    }
+
+    int square_down = pad_ready ? !(pad.btns & PAD_SQUARE) : 0;
+    int square_pressed = square_down && !square_prev;
+
+    square_prev = square_down;
+
+    for(int i=0; i<GUARD_COUNT; i++) {
+        Guard *g = &guards[i];
+
+        if(!g->alive)
+            continue;
+
+        float dx = player_x - g->x;
+        float dz = player_z - g->z;
+        float dist = sqrtf(dx*dx + dz*dz);
+
+        float fx = sinf(g->yaw);
+        float fz = cosf(g->yaw);
+
+        float facing = dist > 0.001f
+            ? (dx*fx + dz*fz) / dist
+            : 0.0f;
+
+        /* Guard sees the player ahead, on the ground */
+        int sees = dist < 7.0f &&
+                   facing > 0.35f &&
+                   player_y < 1.1f;
+
+        if(sees)
+            g->alert += 0.018f;
+        else
+            g->alert -= 0.006f;
+
+        if(g->alert < 0.0f) g->alert = 0.0f;
+        if(g->alert > 1.0f) g->alert = 1.0f;
+
+        if(g->alert > max_alert)
+            max_alert = g->alert;
+
+        g->chasing = (g->alert >= 0.999f);
+
+        if(g->chasing && dist > 1.5f) {
+            /* Chase the player */
+            g->x += dx / dist * 0.035f;
+            g->z += dz / dist * 0.035f;
+            g->yaw = atan2f(dx, dz);
+            g->walk_time += 0.35f;
+        }
+        else if(g->chasing) {
+            /* Close enough: stop and face the player */
+            g->yaw = atan2f(dx, dz);
+
+            /* A chasing guard that reaches the player catches him */
+            if(dist < 1.1f && !mission_won)
+                caught = 1;
+        }
+        else {
+            /* Patrol between two points */
+            g->t += g->dir * 0.0015f;
+
+            if(g->t > 1.0f) {
+                g->t = 1.0f;
+                g->dir = -1.0f;
+            }
+            else if(g->t < 0.0f) {
+                g->t = 0.0f;
+                g->dir = 1.0f;
+            }
+
+            float px = g->x;
+            float pz = g->z;
+
+            g->x = g->ax + (g->bx - g->ax) * g->t;
+            g->z = g->az + (g->bz - g->az) * g->t;
+
+            float mx = g->x - px;
+            float mz = g->z - pz;
+
+            if(fabsf(mx) + fabsf(mz) > 0.0001f) {
+                g->yaw = atan2f(mx, mz);
+                g->walk_time += 0.18f;
+            }
+        }
+
+        /* Silent kill: close range, from behind, Square */
+        if(square_pressed &&
+           dist < 1.6f &&
+           facing < -0.30f)
+        {
+            g->alive = 0;
+            g->alert = 0.0f;
+            g->chasing = 0;
+            kill_flash = 20;
+
+            mission_kills++;
+            mission_banner = 45.0f;
+
+            printf("[Mueang Isara] Silent kill %d/%d\n",
+                   mission_kills, GUARD_COUNT);
+
+            if(mission_kills >= GUARD_COUNT) {
+                mission_won = 1;
+                mission_timer = 180.0f;
+
+                printf("[Mueang Isara] Mission complete\n");
+            }
+        }
+    }
+
+    mission_detection += (max_alert - mission_detection) * 0.20f;
+
+    if(caught && !mission_won) {
+        mission_failed = 1;
+        mission_timer = 90.0f;
+
+        printf("[Mueang Isara] Caught - mission failed\n");
+    }
+}
+
+static void update_mission(void)
+{
+    if(mission_banner > 0.0f)
+        mission_banner -= 1.0f;
+
+    if(!mission_failed && !mission_won)
+        return;
+
+    mission_timer -= 1.0f;
+
+    if(mission_timer <= 0.0f)
+        mission_restart();
+}
+
+/* Screen space HUD: mission pips, detection meter, target beam */
+static void draw_hud(GSGLOBAL *gs)
+{
+    const int z = 0x7FFFFFFF;
+
+    const u64 panel = GS_SETREG_RGBAQ(12,12,16,0x80,0);
+    const u64 pip_todo = GS_SETREG_RGBAQ(225,225,225,0x80,0);
+    const u64 pip_done = GS_SETREG_RGBAQ(60,200,90,0x80,0);
+
+    float panel_width = GUARD_COUNT * 20.0f - 6.0f;
+
+    /* Mission pips: one square per guard */
+    gsKit_prim_sprite(
+        gs, 10.0f, 8.0f,
+        16.0f + panel_width, 34.0f,
+        z, panel
+    );
+
+    for(int i=0; i<GUARD_COUNT; i++) {
+        float x = 16.0f + i * 20.0f;
+
+        gsKit_prim_sprite(
+            gs, x, 14.0f,
+            x + 14.0f, 28.0f,
+            z,
+            (i < mission_kills) ? pip_done : pip_todo
+        );
+    }
+
+    /* Detection meter (rises when a guard sees you) */
+    float det = mission_detection;
+
+    if(det < 0.0f) det = 0.0f;
+    if(det > 1.0f) det = 1.0f;
+
+    int meter_r = (int)(90.0f + 160.0f * det);
+    int meter_g = (int)(200.0f - 165.0f * det);
+
+    gsKit_prim_sprite(
+        gs, 220.0f, 12.0f,
+        420.0f, 22.0f,
+        z, panel
+    );
+
+    if(det > 0.01f) {
+        gsKit_prim_sprite(
+            gs, 221.0f, 13.0f,
+            221.0f + 198.0f * det, 21.0f,
+            z,
+            GS_SETREG_RGBAQ(meter_r, meter_g, 40,0x80,0)
+        );
+    }
+
+    /* Beam above the nearest living guard */
+    {
+        int best = -1;
+        float best_dist = 1000000.0f;
+
+        for(int i=0; i<GUARD_COUNT; i++) {
+            if(!guards[i].alive)
+                continue;
+
+            float dx = guards[i].x - player_x;
+            float dz = guards[i].z - player_z;
+            float d = dx*dx + dz*dz;
+
+            if(d < best_dist) {
+                best_dist = d;
+                best = i;
+            }
+        }
+
+        if(best >= 0) {
+            const Guard *g = &guards[best];
+            Vec3 top = {g->x, 3.2f, g->z};
+            float sx, sy;
+            int sz;
+
+            if(project_world(top, &sx, &sy, &sz)) {
+                gsKit_prim_sprite(
+                    gs, sx-3.0f, sy-30.0f,
+                    sx+3.0f, sy,
+                    sz,
+                    GS_SETREG_RGBAQ(250,215,70,0x80,0)
+                );
+            }
+        }
+    }
+
+    /* Mission state frame */
+    if(mission_won || mission_failed) {
+        u64 frame = mission_won
+            ? GS_SETREG_RGBAQ(240,200,50,0x80,0)
+            : GS_SETREG_RGBAQ(210,35,28,0x80,0);
+
+        gsKit_prim_sprite(gs,   0.0f,  0.0f, 640.0f, 10.0f, z, frame);
+        gsKit_prim_sprite(gs,   0.0f,438.0f, 640.0f,448.0f, z, frame);
+        gsKit_prim_sprite(gs,   0.0f,  0.0f,  10.0f,448.0f, z, frame);
+        gsKit_prim_sprite(gs, 630.0f,  0.0f, 640.0f,448.0f, z, frame);
+
+        /* Gold band when every guard is down */
+        if(mission_won) {
+            gsKit_prim_sprite(
+                gs, 220.0f, 200.0f,
+                420.0f, 248.0f,
+                z, frame
+            );
+        }
+    }
+    else if(mission_banner > 0.0f) {
+        u64 glow = GS_SETREG_RGBAQ(60,200,90,0x80,0);
+
+        gsKit_prim_sprite(gs, 0.0f, 0.0f, 640.0f, 4.0f, z, glow);
+        gsKit_prim_sprite(gs, 0.0f, 444.0f, 640.0f, 448.0f, z, glow);
+    }
+}
+
+static void draw_guards(GSGLOBAL *gs)
+{
+    for(int i=0; i<GUARD_COUNT; i++) {
+        const Guard *g = &guards[i];
+
+        draw_guard(gs,g);
+
+        /* Alert marker above the head */
+        if(!g->alive || g->alert < 0.15f)
+            continue;
+
+        Vec3 head = {g->x, -0.10f, g->z};
+
+        float sx, sy;
+        int sz;
+
+        if(!project_world(head,&sx,&sy,&sz))
+            continue;
+
+        u64 marker = g->chasing
+            ? GS_SETREG_RGBAQ(235,45,30,0x80,0)
+            : GS_SETREG_RGBAQ(240,200,40,0x80,0);
+
+        gsKit_prim_sprite(
+            gs,
+            sx-4.0f, sy-10.0f,
+            sx+4.0f, sy-2.0f,
+            sz,
+            marker
+        );
+    }
 }
 
 
@@ -3111,7 +3700,12 @@ gs->ZBuffering=GS_SETTING_ON;
     float angle=0.0f;
 
 while(1) {
-    update_player();
+    if(!mission_failed) {
+        update_player();
+        update_guards();
+    }
+
+    update_mission();
 
     /* Sky color changes with selected era */
     const WorldEra *era = world_current_era();
@@ -3129,16 +3723,30 @@ while(1) {
     draw_cinematic_sky(gs,era);
 
     draw_ground(gs);
-//draw_player_shadow(gs);
-//draw_city_map(gs);
-//draw_outskirts(gs);
-//draw_forest_trail(gs);
-//draw_parkour_wall(gs);
-    //draw_player(gs);
-    //draw_cube(gs,angle);
+    draw_outskirts(gs);
+    draw_forest_trail(gs);
+    draw_city_map(gs);
+    draw_parkour_wall(gs);
+    draw_player_shadow(gs);
+    draw_player(gs);
+    draw_guards(gs);
+    draw_hud(gs);
+
+    /* Silent kill feedback - short red border */
+    if(kill_flash > 0) {
+        u64 flash = GS_SETREG_RGBAQ(200,40,30,0x80,0);
+
+        gsKit_prim_sprite(gs,0.0f,0.0f,640.0f,6.0f,0x7FFFFFFF,flash);
+        gsKit_prim_sprite(gs,0.0f,442.0f,640.0f,448.0f,0x7FFFFFFF,flash);
+        gsKit_prim_sprite(gs,0.0f,0.0f,6.0f,448.0f,0x7FFFFFFF,flash);
+        gsKit_prim_sprite(gs,634.0f,0.0f,640.0f,448.0f,0x7FFFFFFF,flash);
+
+        kill_flash--;
+    }
 
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
+    gsKit_queue_reset(gs->Per_Queue);
 
     angle+=0.025f;
 
