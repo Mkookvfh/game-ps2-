@@ -39,6 +39,8 @@ When it saves:
 - **every 60 seconds of walking**,
 - **when you press START**.
 
+Autosave is quiet: it writes the card and shows no message, so it never covers a quest or a dialog. The message `SAVED TO MEMORY CARD` shows only when you press START yourself.
+
 At start the game reads the card and shows a small title screen. Choose **CONTINUE** to go back to your saved walk (the screen shows the saved day and play time), or **NEW WALK** to begin again. Up and down move the choice, Cross confirms. If the card is empty or missing, the game goes straight to a new walk and saves nothing until a card answers.
 
 A save from another version does not load: the file has a checksum and a version number, and a broken or old file is refused without touching your walk.
@@ -121,7 +123,7 @@ The check validates every task, walks the full chain and round-trips the save st
 
 ## 📁 Layout
 
-- `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, villagers, player, bitmap font, title screen and HUD.
+- `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, 2D pixel sprites for the walker and the villagers (14x22 pixels, three leg frames), bitmap font, title screen and HUD.
 - `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 32 tasks and the ending text.
 - `src/save.c`, `src/save.h` — the save struct that both sides use, the checksum and the memory card file.
 - `tests/story_check.c` — host check for content, the task chain and the save format.

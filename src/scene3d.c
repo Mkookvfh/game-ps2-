@@ -339,6 +339,7 @@ static float player_vy = 0.0f;
 static int player_on_ground = 0;
 static int player_facing = 1;
 static int player_running = 0;
+static int player_moving = 0;
 static float walk_anim = 0.0f;
 static float water_time = 0.0f;
 static float scarf_time = 0.0f;
@@ -1229,8 +1230,109 @@ static void draw_props(GSGLOBAL *gs)
 static const int villager_rgb[VILLAGER_COUNT][3] = {
     {196, 168, 132}, {128, 150, 96}, {112, 128, 156}, {96, 140, 156},
     {168, 136, 96},  {176, 120, 140}, {140, 116, 92}, {212, 140, 120},
-    {108, 132, 120}, {120, 160, 124}, {172, 150, 178}, {186, 118, 96}
+    {108, 132, 120}, {120, 160, 124}, {172, 150, 178}, {186, 118, 96},
+    {150, 170, 110}, {196, 150, 100}, {130, 146, 180}, {176, 160, 120}
 };
+
+/* =========================================
+   2D PIXEL SPRITES
+   One 14x22 pixel figure, three leg frames.
+   Each pixel is one small rectangle, so the
+   walker has a face, hair, a vest and boots.
+   ========================================= */
+
+#define SPR_W       14
+#define SPR_BODY_H  18
+#define SPR_LEGS_H  4
+#define SPR_H       (SPR_BODY_H + SPR_LEGS_H)
+
+/* 1 hat  2 skin  3 coat  4 coat dark  5 trousers  6 boots  7 scarf
+   8 eye */
+static const char *const spr_body[SPR_BODY_H] = {
+    "....111111....",
+    "...11111111...",
+    "..1111111111..",
+    "...22222222...",
+    "...28222822...",
+    "...22222222...",
+    "....222222....",
+    "...33333333...",
+    "..3333333333..",
+    ".334444444433.",
+    ".332333333233.",
+    ".322444444223.",
+    ".333333333333.",
+    "..3344444433..",
+    "..3333333333..",
+    "...55555555...",
+    "...55555555...",
+    "...55555555..."
+};
+
+/* standing */
+static const char *const spr_legs_idle[SPR_LEGS_H] = {
+    "..5555..5555..",
+    "..5555..5555..",
+    "..6666..6666..",
+    "..6666..6666.."
+};
+
+/* left leg forward */
+static const char *const spr_legs_a[SPR_LEGS_H] = {
+    "...5555.555...",
+    "...5555.555...",
+    "...6666.666...",
+    "...6666.666..."
+};
+
+/* left leg back */
+static const char *const spr_legs_b[SPR_LEGS_H] = {
+    "...55555555...",
+    "...55555555...",
+    "...66666666...",
+    "...66666666..."
+};
+
+/* Draw the pixel figure. cx is the middle, base is the ground line. */
+static void draw_figure(
+    GSGLOBAL *gs,
+    const char *const *legs,
+    float cx,
+    float base,
+    float scale,
+    int flip,
+    const u64 *pal
+) {
+    float left = cx - (float)SPR_W * scale * 0.5f;
+
+    for(int y=0; y<SPR_H; y++) {
+        const char *row = (y < SPR_BODY_H) ? spr_body[y] : legs[y - SPR_BODY_H];
+        int x = 0;
+
+        while(x < SPR_W) {
+            char c = row[x];
+
+            if(c < '1' || c > '8') {
+                x++;
+                continue;
+            }
+
+            int x2 = x + 1;
+
+            while(x2 < SPR_W && row[x2] == c)
+                x2++;
+
+            int a = flip ? SPR_W - x2 : x;
+            int b = flip ? SPR_W - x : x2;
+            float top = base - (float)(SPR_H - y) * scale;
+
+            rect(gs, left + (float)a * scale, top,
+                 left + (float)b * scale, top + scale, pal[c - '1']);
+
+            x = x2;
+        }
+    }
+}
 
 static void draw_villager_figure(
     GSGLOBAL *gs,
@@ -1243,24 +1345,22 @@ static void draw_villager_figure(
     int r = villager_rgb[color][0];
     int g = villager_rgb[color][1];
     int b = villager_rgb[color][2];
+    u64 pal[8];
 
-    u64 body = rgbs((int)(r * dark), (int)(g * dark), (int)(b * dark), 0x80);
-    u64 legs = rgbs((int)(70 * dark), (int)(64 * dark), (int)(60 * dark), 0x80);
-    u64 skin = rgbs((int)(226 * dark), (int)(186 * dark), (int)(148 * dark), 0x80);
-    u64 hat = rgbs((int)(150 * dark), (int)(126 * dark), (int)(92 * dark), 0x80);
+    pal[0] = rgbs((int)(104 * dark), (int)(82 * dark), (int)(60 * dark), 0x80);
+    pal[1] = rgbs((int)(226 * dark), (int)(186 * dark), (int)(148 * dark), 0x80);
+    pal[2] = rgbs((int)(r * dark), (int)(g * dark), (int)(b * dark), 0x80);
+    pal[3] = rgbs((int)(r * 0.74f * dark), (int)(g * 0.74f * dark),
+                  (int)(b * 0.74f * dark), 0x80);
+    pal[4] = rgbs((int)(70 * dark), (int)(64 * dark), (int)(58 * dark), 0x80);
+    pal[5] = rgbs((int)(58 * dark), (int)(44 * dark), (int)(32 * dark), 0x80);
+    pal[6] = rgbs(r < 210 ? r + 34 : 255, g < 210 ? g + 34 : 255,
+                  b < 210 ? b + 34 : 255, 0x80);
+    pal[7] = rgbs((int)(48 * dark), (int)(40 * dark), (int)(36 * dark), 0x80);
 
-    float sway = sinf(phase) * 1.5f;
+    float bob = sinf(phase * 0.6f) * 0.8f;
 
-    rect(gs, sx - 7.0f + sway, base - 24.0f, sx - 1.0f + sway, base, legs);
-    rect(gs, sx + 1.0f - sway, base - 24.0f, sx + 7.0f - sway, base, legs);
-
-    tri(gs, sx - 11.0f, base - 30.0f, sx + 11.0f, base - 30.0f,
-        sx, base - 6.0f, body);
-    rect(gs, sx - 11.0f, base - 54.0f, sx + 11.0f, base - 28.0f, body);
-
-    rect(gs, sx - 6.0f, base - 66.0f, sx + 6.0f, base - 54.0f, skin);
-    rect(gs, sx - 12.0f, base - 72.0f, sx + 12.0f, base - 66.0f, hat);
-    rect(gs, sx - 6.0f, base - 78.0f, sx + 6.0f, base - 72.0f, hat);
+    draw_figure(gs, spr_legs_idle, sx, base + bob, 3.1f, 0, pal);
 }
 
 static void draw_villagers(GSGLOBAL *gs)
@@ -1317,20 +1417,17 @@ static void draw_player(GSGLOBAL *gs)
     float x = player_x - camera_x;
     float y = player_y;
     float f = (float)player_facing;
-    float swing = 0.0f;
     float dark = 0.5f + daylight() * 0.5f;
+    u64 pal[8];
 
-    if(player_on_ground)
-        swing = sinf(walk_anim) * (player_running ? 8.0f : 5.0f);
-
-    u64 coat = rgbs((int)(52 * dark), (int)(74 * dark), (int)(108 * dark), 0x80);
-    u64 coat_dark = rgbs((int)(36 * dark), (int)(52 * dark), (int)(80 * dark), 0x80);
-    u64 trousers = rgbs((int)(60 * dark), (int)(56 * dark), (int)(62 * dark), 0x80);
-    u64 boots = rgbs((int)(78 * dark), (int)(52 * dark), (int)(34 * dark), 0x80);
-    u64 skin = rgbs((int)(232 * dark), (int)(190 * dark), (int)(152 * dark), 0x80);
-    u64 hat = rgbs((int)(214 * dark), (int)(196 * dark), (int)(140 * dark), 0x80);
-    u64 bag = rgbs((int)(126 * dark), (int)(92 * dark), (int)(58 * dark), 0x80);
-    u64 scarf = rgbs(232, 148, 120, 0x80);
+    pal[0] = rgbs((int)(214 * dark), (int)(196 * dark), (int)(140 * dark), 0x80);
+    pal[1] = rgbs((int)(232 * dark), (int)(190 * dark), (int)(152 * dark), 0x80);
+    pal[2] = rgbs((int)(52 * dark), (int)(74 * dark), (int)(108 * dark), 0x80);
+    pal[3] = rgbs((int)(36 * dark), (int)(52 * dark), (int)(80 * dark), 0x80);
+    pal[4] = rgbs((int)(60 * dark), (int)(56 * dark), (int)(62 * dark), 0x80);
+    pal[5] = rgbs((int)(78 * dark), (int)(52 * dark), (int)(34 * dark), 0x80);
+    pal[6] = rgbs(232, 148, 120, 0x80);
+    pal[7] = rgbs((int)(54 * dark), (int)(44 * dark), (int)(38 * dark), 0x80);
 
     /* Shadow */
     rect(gs, x - 16.0f, y - 4.0f, x + 16.0f, y + 2.0f,
@@ -1338,45 +1435,23 @@ static void draw_player(GSGLOBAL *gs)
 
     /* Scarf trail */
     for(int i=0; i<4; i++) {
-        float wave = sinf(scarf_time + (float)i * 0.8f) * 3.0f;
-        float sx = x - f * (14.0f + (float)i * 7.0f);
-        float sy = y - 58.0f + (float)i * 2.0f + wave;
+        float wave = sinf(scarf_time + (float)i * 0.8f) * 2.5f;
+        float sx = x - f * (15.0f + (float)i * 6.0f);
+        float sy = y - 68.0f + (float)i * 1.5f + wave;
 
-        rect(gs, sx - 4.0f, sy, sx + 4.0f, sy + 6.0f, scarf);
+        rect(gs, sx - 3.0f, sy, sx + 3.0f, sy + 5.0f, pal[6]);
     }
 
-    /* Backpack */
-    rect(gs, x - 22.0f*f, y - 62.0f, x - 8.0f*f, y - 30.0f, bag);
+    /* Two walk frames and one standing frame */
+    const char *const *legs = spr_legs_idle;
 
-    /* Legs */
-    rect(gs, x - 10.0f + swing*0.3f, y - 26.0f,
-         x - 2.0f + swing*0.3f, y - 2.0f, trousers);
-    rect(gs, x + 2.0f - swing*0.3f, y - 26.0f,
-         x + 10.0f - swing*0.3f, y - 2.0f, trousers);
+    if(player_moving && player_on_ground) {
+        int step = ((int)(walk_anim * 0.35f)) & 1;
 
-    /* Boots */
-    rect(gs, x - 12.0f + swing*0.3f, y - 8.0f,
-         x - 1.0f + swing*0.3f, y, boots);
-    rect(gs, x + 1.0f - swing*0.3f, y - 8.0f,
-         x + 12.0f - swing*0.3f, y, boots);
+        legs = step ? spr_legs_a : spr_legs_b;
+    }
 
-    /* Coat */
-    tri(gs, x - 13.0f, y - 34.0f, x + 13.0f, y - 34.0f, x, y - 4.0f, coat_dark);
-    rect(gs, x - 13.0f, y - 62.0f, x + 13.0f, y - 30.0f, coat);
-
-    /* Arm */
-    rect(gs, x + 5.0f*f - 4.0f - swing*0.5f, y - 58.0f,
-         x + 5.0f*f + 4.0f - swing*0.5f, y - 34.0f, coat_dark);
-
-    /* Head */
-    rect(gs, x - 8.0f, y - 78.0f, x + 8.0f, y - 62.0f, skin);
-
-    /* Scarf knot */
-    rect(gs, x - 9.0f, y - 64.0f, x + 9.0f, y - 58.0f, scarf);
-
-    /* Hat */
-    rect(gs, x - 14.0f, y - 84.0f, x + 14.0f, y - 78.0f, hat);
-    rect(gs, x - 8.0f, y - 90.0f, x + 8.0f, y - 84.0f, hat);
+    draw_figure(gs, legs, x, y, 3.9f, player_facing < 0, pal);
 }
 
 /* =========================================
@@ -1589,7 +1664,8 @@ static void enter_area(int area, float spawn_x)
    MEMORY CARD SAVE AND LOAD
    ========================================= */
 
-static void do_save(void)
+/* quiet = 1 for autosave: write the card, leave the screen alone */
+static void do_save(int quiet)
 {
     SaveData data;
 
@@ -1600,7 +1676,12 @@ static void do_save(void)
     data.play_frames = play_frames;
     data.walks = 1;
 
-    if(save_write(&data))
+    int ok = save_write(&data);
+
+    if(quiet)
+        return;
+
+    if(ok)
         story_notice_set("SAVED TO MEMORY CARD");
     else
         story_notice_set("NO MEMORY CARD IN PORT 1");
@@ -1651,6 +1732,7 @@ static void update_player(InputFrame in)
     circle_prev = in.interact;
 
     player_running = in.run && in.move != 0;
+    player_moving = (in.move != 0);
 
     float speed = player_running ? 4.0f : 2.2f;
 
@@ -2095,7 +2177,7 @@ int main(void)
             start_prev = 1;
 
             if(game_state == GAME_PLAY)
-                do_save();
+                do_save(0);
         }
         else if(!in.save) {
             start_prev = 0;
@@ -2113,7 +2195,7 @@ int main(void)
             /* Autosave after a quest, a new day, or every 60 seconds */
             if(story_take_save_flag() || autosave_timer >= 3600) {
                 autosave_timer = 0;
-                do_save();
+                do_save(1);
             }
         }
 
