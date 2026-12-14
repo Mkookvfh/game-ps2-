@@ -1,7 +1,9 @@
 /* =========================================
    MUEANG ISARA - VALLEY WALK
-   2D side-view nature exploration for PS2
-   No enemies. Visit three viewpoints.
+   A 2D side-view nature walk for PS2.
+   No enemies. Five valleys, twelve villagers
+   with daily schedules, eighteen missions,
+   and a sunrise ending.
    ========================================= */
 
 #include <gsKit.h>
@@ -14,12 +16,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "story.h"
+
 #define SCREEN_W 640.0f
 #define SCREEN_H 448.0f
 
-#define WORLD_W      2900.0f
-#define VIEW_COUNT   3
-#define CAM_OFFSET   250.0f
+#define CAM_OFFSET 250.0f
+
+#define AREA_RIVER 2
 
 #define RIVER_LEFT   1180.0f
 #define RIVER_RIGHT  1420.0f
@@ -27,7 +31,7 @@
 #define WATER_Y      366.0f
 #define BRIDGE_LEFT  1180.0f
 #define BRIDGE_RIGHT 1376.0f
-#define BRIDGE_Y     352.0f
+#define BRIDGE_Y     348.0f
 
 #define Z_BACK  1
 #define Z_HUD   2
@@ -73,6 +77,45 @@ static void line(
         x2, y2, Z_BACK,
         color
     );
+}
+
+static u64 rgb(int r, int g, int b)
+{
+    if(r < 0) r = 0;
+    if(r > 255) r = 255;
+    if(g < 0) g = 0;
+    if(g > 255) g = 255;
+    if(b < 0) b = 0;
+    if(b > 255) b = 255;
+
+    return GS_SETREG_RGBAQ(r, g, b, 0x80, 0);
+}
+
+static u64 rgbs(int r, int g, int b, int alpha)
+{
+    if(alpha < 0) alpha = 0;
+    if(alpha > 0x80) alpha = 0x80;
+    if(r < 0) r = 0;
+    if(r > 255) r = 255;
+    if(g < 0) g = 0;
+    if(g > 255) g = 255;
+    if(b < 0) b = 0;
+    if(b > 255) b = 255;
+
+    return GS_SETREG_RGBAQ(r, g, b, alpha, 0);
+}
+
+static float clampf(float v, float lo, float hi)
+{
+    if(v < lo) return lo;
+    if(v > hi) return hi;
+
+    return v;
+}
+
+static float lerpf(float a, float b, float t)
+{
+    return a + (b - a) * t;
 }
 
 /* =========================================
@@ -124,8 +167,11 @@ static const Glyph font_glyphs[] = {
     {'/', {"....#","....#","...#.","..#..",".#...","#....","#...."}},
     {':', {".....","..#..","..#..",".....","..#..","..#..","....."}},
     {'.', {".....",".....",".....",".....",".....","..#..","..#.."}},
+    {',', {".....",".....",".....",".....",".....","..#..",".#..."}},
     {'-', {".....",".....",".....","#####",".....",".....","....."}},
     {'!', {"..#..","..#..","..#..","..#..","..#..",".....","..#.."}},
+    {'?', {".###.","#...#","....#","...#.","..#..",".....","..#.."}},
+    {'+', {".....","..#..","..#..","#####","..#..","..#..","....."}},
     {' ', {".....",".....",".....",".....",".....",".....","....."}}
 };
 
@@ -172,12 +218,7 @@ static void draw_text(
                 float gx = cx + (float)col * scale;
                 float gy = y + (float)row * scale;
 
-                rect(
-                    gs,
-                    gx, gy,
-                    gx + scale, gy + scale,
-                    color
-                );
+                rect(gs, gx, gy, gx + scale, gy + scale, color);
             }
         }
 
@@ -197,19 +238,87 @@ static void draw_text_center(
     draw_text(gs, text, (SCREEN_W - w) * 0.5f, y, scale, color);
 }
 
+/* Word wrap: split at spaces into up to max_lines lines */
+static int draw_text_wrap(
+    GSGLOBAL *gs,
+    const char *text,
+    float x,
+    float y,
+    float scale,
+    float max_w,
+    u64 color,
+    int max_lines
+) {
+    char word[64];
+    char linebuf[160];
+
+    int wi = 0;
+    int li = 0;
+    int lines = 1;
+
+    linebuf[0] = '\0';
+
+    for(int i=0; ; i++) {
+        char c = text[i];
+
+        if(c != ' ' && c != '\0' && wi < 63) {
+            word[wi++] = c;
+            continue;
+        }
+
+        word[wi] = '\0';
+
+        if(wi > 0) {
+            char test[240];
+
+            if(li == 0)
+                snprintf(test, sizeof(test), "%s", word);
+            else
+                snprintf(test, sizeof(test), "%s %s", linebuf, word);
+
+            if(text_width(test, scale) > max_w && li > 0) {
+                draw_text(gs, linebuf, x, y + (float)(lines - 1) * (9.0f * scale),
+                          scale, color);
+                lines++;
+
+                if(lines > max_lines)
+                    return lines;
+
+                snprintf(linebuf, sizeof(linebuf), "%s", word);
+                li = (int)strlen(linebuf);
+            }
+            else {
+                snprintf(linebuf, sizeof(linebuf), "%s", test);
+                li = (int)strlen(linebuf);
+            }
+
+            wi = 0;
+        }
+
+        if(c == '\0')
+            break;
+    }
+
+    if(li > 0 && lines <= max_lines)
+        draw_text(gs, linebuf, x, y + (float)(lines - 1) * (9.0f * scale),
+                  scale, color);
+
+    return lines;
+}
+
 /* =========================================
    STATE
    ========================================= */
 
 enum {
     GAME_PLAY = 0,
-    GAME_WON = 1,
-    GAME_CAUGHT = 2
+    GAME_WON = 1,     /* caught by the river */
+    GAME_ENDING = 2
 };
 
 static int game_state = GAME_PLAY;
 static float state_timer = 0.0f;
-static float hint_timer = 300.0f;
+static float hint_timer = 240.0f;
 
 static float player_x = 90.0f;
 static float player_y = 0.0f;
@@ -219,16 +328,13 @@ static int player_facing = 1;
 static int player_running = 0;
 static float walk_anim = 0.0f;
 static float water_time = 0.0f;
+static float scarf_time = 0.0f;
 
+static int cur_area = 0;
 static float camera_x = 0.0f;
 static float world_time = 0.0f;
 
-static int views_done = 0;
-static int view_visited[VIEW_COUNT] = {0, 0, 0};
-
-static const float view_x[VIEW_COUNT] = {
-    700.0f, 1500.0f, 2350.0f
-};
+static int gate_locked_flash = 0;
 
 /* PS2 controller */
 static unsigned char padBuf[256] __attribute__((aligned(64)));
@@ -236,6 +342,52 @@ static struct padButtonStatus pad;
 static int pad_ready = 0;
 static int analog_requested = 0;
 static int cross_prev = 0;
+static int circle_prev = 0;
+
+/* =========================================
+   AREA AND TIME HELPERS
+   ========================================= */
+
+static float area_width(void)
+{
+    return story_area_info(cur_area)->width;
+}
+
+static int area_river(void)
+{
+    return story_area_info(cur_area)->river;
+}
+
+static int area_palette(void)
+{
+    return story_area_info(cur_area)->palette;
+}
+
+/* 0 = night, 1 = day. Used for light and colour. */
+static float daylight(void)
+{
+    int m = story_minutes();
+    float t = (float)m / 60.0f;
+
+    if(t < 5.0f)  return 0.0f;
+    if(t < 7.0f)  return (t - 5.0f) / 2.0f;
+    if(t < 17.0f) return 1.0f;
+    if(t < 19.0f) return 1.0f - (t - 17.0f) / 2.0f;
+
+    return 0.0f;
+}
+
+static int is_dusk(void)
+{
+    int t = story_minutes() / 60;
+    return t >= 16 && t < 19;
+}
+
+static int is_dawn(void)
+{
+    int t = story_minutes() / 60;
+    return t >= 5 && t < 8;
+}
 
 /* =========================================
    WORLD TERRAIN
@@ -243,14 +395,17 @@ static int cross_prev = 0;
 
 static float ground_y(float x)
 {
+    float seed = (float)cur_area * 1.31f;
+    float amp = (cur_area == 3) ? 30.0f : 20.0f;
+
     return 356.0f +
-        sinf(x * 0.0023f) * 20.0f +
-        sinf(x * 0.0087f) * 7.0f;
+        sinf(x * 0.0023f + seed) * amp +
+        sinf(x * 0.0087f + seed * 2.0f) * 7.0f;
 }
 
 static int over_river(float x)
 {
-    return x > RIVER_LEFT && x < RIVER_RIGHT;
+    return area_river() && x > RIVER_LEFT && x < RIVER_RIGHT;
 }
 
 static float support_y(float x)
@@ -262,8 +417,7 @@ static float support_y(float x)
         return RIVER_BED;
     }
 
-    /* Gentle far bank so the walker can climb out of the water */
-    if(x >= RIVER_RIGHT && x < RIVER_RIGHT + 36.0f) {
+    if(area_river() && x >= RIVER_RIGHT && x < RIVER_RIGHT + 36.0f) {
         float t = (x - RIVER_RIGHT) / 36.0f;
 
         return RIVER_BED + (ground_y(x) - RIVER_BED) * t;
@@ -273,33 +427,50 @@ static float support_y(float x)
 }
 
 /* =========================================
-   SKY, SUN, CLOUDS, MOUNTAINS
+   SKY
    ========================================= */
 
 static void draw_sky(GSGLOBAL *gs)
 {
-    int bands = 24;
-    float sky_bottom = 420.0f;
+    int bands = 28;
+    float sky_bottom = 430.0f;
+
+    float light = daylight();
+    float dusk = is_dusk() ? 1.0f : 0.0f;
+    float dawn = is_dawn() ? 1.0f : 0.0f;
+
+    int top_r = (int)lerpf(14, 74, light);
+    int top_g = (int)lerpf(24, 132, light);
+    int top_b = (int)lerpf(58, 178, light);
+
+    int bot_r = (int)lerpf(30, 196, light);
+    int bot_g = (int)lerpf(40, 194, light);
+    int bot_b = (int)lerpf(76, 170, light);
+
+    if(dusk) {
+        bot_r = (int)lerpf((float)bot_r, 246.0f, 0.72f);
+        bot_g = (int)lerpf((float)bot_g, 158.0f, 0.60f);
+        bot_b = (int)lerpf((float)bot_b, 132.0f, 0.55f);
+    }
+
+    if(dawn) {
+        bot_r = (int)lerpf((float)bot_r, 238.0f, 0.55f);
+        bot_g = (int)lerpf((float)bot_g, 200.0f, 0.50f);
+        bot_b = (int)lerpf((float)bot_b, 168.0f, 0.40f);
+    }
 
     for(int i=0; i<bands; i++) {
         float t = (float)i / (float)(bands - 1);
 
-        int r = (int)(70.0f + 170.0f * t);
-        int g = (int)(120.0f + 90.0f * t);
-        int b = (int)(165.0f - 40.0f * t);
-
-        if(r > 255) r = 255;
-        if(g > 255) g = 255;
-        if(b > 255) b = 255;
-
-        float y1 = (float)i * sky_bottom / bands;
-        float y2 = (float)(i + 1) * sky_bottom / bands;
-
         rect(
             gs,
-            0.0f, y1,
-            SCREEN_W, y2,
-            GS_SETREG_RGBAQ(r, g, b, 0xFF, 0)
+            0.0f, (float)i * sky_bottom / bands,
+            SCREEN_W, (float)(i + 1) * sky_bottom / bands,
+            rgb(
+                (int)lerpf((float)top_r, (float)bot_r, t),
+                (int)lerpf((float)top_g, (float)bot_g, t),
+                (int)lerpf((float)top_b, (float)bot_b, t)
+            )
         );
     }
 }
@@ -314,29 +485,62 @@ static void draw_disc(
     for(float dy = -radius; dy <= radius; dy += 1.0f) {
         float span = sqrtf(radius * radius - dy * dy);
 
-        rect(
-            gs,
-            cx - span, cy + dy,
-            cx + span, cy + dy + 1.0f,
-            color
-        );
+        rect(gs, cx - span, cy + dy, cx + span, cy + dy + 1.0f, color);
+    }
+}
+
+static void draw_stars(GSGLOBAL *gs)
+{
+    if(daylight() > 0.45f)
+        return;
+
+    int alpha = (int)(0x70 * (1.0f - daylight()));
+
+    for(int i=0; i<52; i++) {
+        float x = fmodf((float)i * 137.0f + 31.0f, SCREEN_W);
+        float y = fmodf((float)i * 61.0f + 12.0f, 250.0f);
+        float tw = 0.6f + sinf(world_time * 0.06f + (float)i) * 0.4f;
+
+        rect(gs, x, y, x + 2.0f * tw, y + 2.0f * tw,
+             rgbs(250, 246, 220, alpha));
     }
 }
 
 static void draw_sun(GSGLOBAL *gs)
 {
-    float cx = 470.0f;
-    float cy = 128.0f;
+    if(daylight() < 0.25f)
+        return;
 
-    u64 glow1 = GS_SETREG_RGBAQ(255, 214, 140, 0x28, 0);
-    u64 glow2 = GS_SETREG_RGBAQ(255, 232, 168, 0x38, 0);
-    u64 glow3 = GS_SETREG_RGBAQ(255, 244, 198, 0x50, 0);
-    u64 core  = GS_SETREG_RGBAQ(255, 250, 222, 0xFF, 0);
+    float light = daylight();
 
-    draw_disc(gs, cx, cy, 96.0f, glow1);
-    draw_disc(gs, cx, cy, 66.0f, glow2);
-    draw_disc(gs, cx, cy, 44.0f, glow3);
+    /* Sun moves across the sky with the clock */
+    float m = (float)story_minutes();
+    float t = clampf((m - 300.0f) / 780.0f, 0.0f, 1.0f);
+
+    float cx = lerpf(120.0f, 540.0f, t);
+    float cy = 210.0f - sinf(t * 3.14159f) * 96.0f;
+
+    u64 core = rgb(255, 250, 224);
+
+    draw_disc(gs, cx, cy, 84.0f, rgbs(255, 214, 140, (int)(0x0C * light)));
+    draw_disc(gs, cx, cy, 62.0f, rgbs(255, 232, 168, (int)(0x14 * light)));
+    draw_disc(gs, cx, cy, 42.0f, rgbs(255, 244, 198, (int)(0x24 * light)));
     draw_disc(gs, cx, cy, 26.0f, core);
+}
+
+static void draw_moon(GSGLOBAL *gs)
+{
+    float dark = 1.0f - daylight();
+
+    if(dark < 0.3f)
+        return;
+
+    float cx = 300.0f;
+    float cy = 150.0f;
+
+    draw_disc(gs, cx, cy, 46.0f, rgbs(220, 228, 250, (int)(0x14 * dark)));
+    draw_disc(gs, cx, cy, 22.0f, rgbs(238, 242, 252, (int)(0x60 * dark)));
+    draw_disc(gs, cx, cy, 18.0f, rgbs(246, 248, 255, (int)(0x70 * dark)));
 }
 
 static void draw_cloud(GSGLOBAL *gs, float x, float y, float s, u64 color)
@@ -349,14 +553,14 @@ static void draw_cloud(GSGLOBAL *gs, float x, float y, float s, u64 color)
 
 static void draw_clouds(GSGLOBAL *gs)
 {
-    u64 cloud = GS_SETREG_RGBAQ(252, 244, 238, 0x60, 0);
+    u64 cloud = rgbs(252, 244, 238, 0x58);
 
-    for(int i=0; i<6; i++) {
-        float base = (float)i * 520.0f + world_time * 0.12f;
-        float x = fmodf(base - camera_x * 0.15f, 2600.0f);
+    for(int i=0; i<7; i++) {
+        float base = (float)i * 520.0f + world_time * 0.10f;
+        float x = fmodf(base - camera_x * 0.15f, 2800.0f);
 
         if(x < -160.0f)
-            x += 2600.0f;
+            x += 2800.0f;
 
         if(x > SCREEN_W + 160.0f)
             continue;
@@ -364,8 +568,8 @@ static void draw_clouds(GSGLOBAL *gs)
         draw_cloud(
             gs,
             x,
-            58.0f + (float)(i % 3) * 34.0f,
-            0.8f + (float)(i % 2) * 0.3f,
+            50.0f + (float)(i % 3) * 36.0f,
+            0.75f + (float)(i % 2) * 0.35f,
             cloud
         );
     }
@@ -373,39 +577,41 @@ static void draw_clouds(GSGLOBAL *gs)
 
 static void draw_mountains(GSGLOBAL *gs)
 {
-    u64 far  = GS_SETREG_RGBAQ(96, 118, 150, 0x80, 0);
-    u64 far2 = GS_SETREG_RGBAQ(120, 140, 168, 0x80, 0);
-    u64 snow = GS_SETREG_RGBAQ(238, 244, 250, 0x80, 0);
+    int pal = area_palette();
 
-    float offset = camera_x * 0.22f;
+    int r1 = 96,  g1 = 118, b1 = 150;
+    int r2 = 120, g2 = 140, b2 = 168;
+
+    if(pal == 1) { r1 = 88;  g1 = 130; b1 = 116; r2 = 108; g2 = 152; b2 = 134; }
+    if(pal == 2) { r1 = 84;  g1 = 120; b1 = 150; r2 = 106; g2 = 146; b2 = 176; }
+    if(pal == 3) { r1 = 108; g1 = 116; b1 = 148; r2 = 132; g2 = 140; b2 = 168; }
+    if(pal == 4) { r1 = 128; g1 = 100; b1 = 132; r2 = 156; g2 = 122; b2 = 148; }
+
+    float dark = 1.0f - daylight() * 0.55f;
+
+    u64 far  = rgbs((int)(r1 * dark), (int)(g1 * dark), (int)(b1 * dark), 0x80);
+    u64 far2 = rgbs((int)(r2 * dark), (int)(g2 * dark), (int)(b2 * dark), 0x80);
+    u64 snow = rgbs(238, 244, 250, (int)(0x50 + 0x30 * daylight()));
 
     for(int i=0; i<9; i++) {
-        float bx = (float)i * 220.0f - fmodf(offset, 220.0f);
+        float bx = (float)i * 220.0f - fmodf(camera_x * 0.22f, 220.0f);
         float h = 120.0f + (float)((i * 37) % 60);
         float base = 300.0f;
 
         tri(gs, bx - 130.0f, base, bx + 130.0f, base, bx, base - h, far);
 
-        tri(
-            gs,
-            bx - 34.0f, base - h + 34.0f,
-            bx + 34.0f, base - h + 34.0f,
+        tri(gs,
+            bx - 30.0f, base - h + 30.0f,
+            bx + 30.0f, base - h + 30.0f,
             bx, base - h,
-            snow
-        );
+            snow);
     }
 
     for(int i=0; i<8; i++) {
         float bx = (float)i * 260.0f - fmodf(camera_x * 0.32f, 260.0f);
         float h = 90.0f + (float)((i * 53) % 50);
 
-        tri(
-            gs,
-            bx - 150.0f, 336.0f,
-            bx + 150.0f, 336.0f,
-            bx, 336.0f - h,
-            far2
-        );
+        tri(gs, bx - 150.0f, 336.0f, bx + 150.0f, 336.0f, bx, 336.0f - h, far2);
     }
 }
 
@@ -415,62 +621,92 @@ static void draw_mountains(GSGLOBAL *gs)
 
 static void draw_hills(GSGLOBAL *gs)
 {
-    u64 hill = GS_SETREG_RGBAQ(92, 138, 96, 0x80, 0);
-    u64 hill2 = GS_SETREG_RGBAQ(76, 122, 86, 0x80, 0);
+    int pal = area_palette();
+    float dark = 0.42f + daylight() * 0.58f;
+
+    int r1 = 92,  g1 = 138, b1 = 96;
+    int r2 = 76,  g2 = 122, b2 = 86;
+
+    if(pal == 1) { r1 = 82;  g1 = 146; b1 = 96;  r2 = 66; g2 = 126; b2 = 84; }
+    if(pal == 2) { r1 = 88;  g1 = 132; b1 = 104; r2 = 70; g2 = 112; b2 = 92; }
+    if(pal == 3) { r1 = 96;  g1 = 126; b1 = 114; r2 = 78; g2 = 104; b2 = 100; }
+    if(pal == 4) { r1 = 118; g1 = 110; b1 = 118; r2 = 96; g2 = 86; b2 = 100; }
 
     for(int layer=0; layer<2; layer++) {
         float parallax = (layer == 0) ? 0.5f : 0.72f;
         float offset = camera_x * parallax;
         float base = (layer == 0) ? 318.0f : 336.0f;
         float amp = (layer == 0) ? 22.0f : 16.0f;
-        u64 color = (layer == 0) ? hill : hill2;
 
-        for(float x=0.0f; x<SCREEN_W; x+=20.0f) {
+        u64 color = (layer == 0)
+            ? rgbs((int)(r1 * dark), (int)(g1 * dark), (int)(b1 * dark), 0x80)
+            : rgbs((int)(r2 * dark), (int)(g2 * dark), (int)(b2 * dark), 0x80);
+
+        for(float x=0.0f; x<SCREEN_W; x+=24.0f) {
             float wx = offset + x;
-            float top = base + sinf(wx * 0.004f) * amp +
-                        sinf(wx * 0.011f) * 6.0f;
+            float top = base + sinf(wx * 0.004f) * amp + sinf(wx * 0.011f) * 6.0f;
 
-            rect(gs, x, top, x + 21.0f, 448.0f, color);
+            rect(gs, x, top, x + 25.0f, 448.0f, color);
         }
     }
 }
 
 static void draw_ground(GSGLOBAL *gs)
 {
-    const u64 grass_top = GS_SETREG_RGBAQ(112, 176, 96, 0x80, 0);
-    const u64 grass_mid = GS_SETREG_RGBAQ(88, 146, 80, 0x80, 0);
-    const u64 soil = GS_SETREG_RGBAQ(92, 68, 48, 0x80, 0);
-    const u64 soil_dark = GS_SETREG_RGBAQ(66, 48, 34, 0x80, 0);
+    int pal = area_palette();
+    float dark = 0.42f + daylight() * 0.58f;
 
-    for(float x=0.0f; x<SCREEN_W; x+=8.0f) {
+    int gr = 112, gg = 176, gb = 96;
+    int mr = 88,  mg = 146, mb = 80;
+    int sr = 92,  sg = 68,  sb = 48;
+
+    if(pal == 1) { gr = 104; gg = 182; gb = 104; mr = 82; mg = 152; mb = 90; }
+    if(pal == 2) { gr = 118; gg = 168; gb = 96;  mr = 94; mg = 140; mb = 80; }
+    if(pal == 3) { gr = 122; gg = 164; gb = 118; mr = 98; mg = 134; mb = 100;
+                   sr = 96; sg = 88; sb = 74; }
+    if(pal == 4) { gr = 140; gg = 150; gb = 108; mr = 112; mg = 118; mb = 88;
+                   sr = 104; sg = 78; sb = 70; }
+
+    u64 grass_top = rgbs((int)(gr * dark), (int)(gg * dark), (int)(gb * dark), 0x80);
+    u64 grass_mid = rgbs((int)(mr * dark), (int)(mg * dark), (int)(mb * dark), 0x80);
+    u64 soil = rgbs((int)(sr * dark), (int)(sg * dark), (int)(sb * dark), 0x80);
+    u64 soil_dark = rgbs((int)(sr * dark * 0.7f), (int)(sg * dark * 0.7f),
+                         (int)(sb * dark * 0.7f), 0x80);
+
+    for(float x=0.0f; x<SCREEN_W; x+=10.0f) {
         float wx = camera_x + x;
         float top = support_y(wx);
 
         if(!over_river(wx) && top < 440.0f) {
-            rect(gs, x, top, x + 9.0f, top + 7.0f, grass_top);
-            rect(gs, x, top + 7.0f, x + 9.0f, top + 16.0f, grass_mid);
+            rect(gs, x, top, x + 11.0f, top + 7.0f, grass_top);
+            rect(gs, x, top + 7.0f, x + 11.0f, top + 16.0f, grass_mid);
         }
 
         float soil_top = over_river(wx) ? RIVER_BED : top + 16.0f;
 
         if(soil_top < 448.0f) {
-            rect(gs, x, soil_top, x + 9.0f, 410.0f, soil);
-            rect(gs, x, 410.0f, x + 9.0f, 448.0f, soil_dark);
+            rect(gs, x, soil_top, x + 11.0f, 410.0f, soil);
+            rect(gs, x, 410.0f, x + 11.0f, 448.0f, soil_dark);
         }
     }
 }
 
 static void draw_river(GSGLOBAL *gs)
 {
+    if(!area_river())
+        return;
+
     float left = RIVER_LEFT - camera_x;
     float right = RIVER_RIGHT - camera_x;
 
     if(right < 0.0f || left > SCREEN_W)
         return;
 
-    u64 water = GS_SETREG_RGBAQ(52, 118, 148, 0x80, 0);
-    u64 water_light = GS_SETREG_RGBAQ(96, 168, 190, 0x80, 0);
-    u64 bank = GS_SETREG_RGBAQ(78, 112, 70, 0x80, 0);
+    float dark = 0.55f + daylight() * 0.45f;
+
+    u64 water = rgbs((int)(48 * dark), (int)(116 * dark), (int)(148 * dark), 0x80);
+    u64 water_light = rgbs(120, 190, 208, (int)(0x40 + 0x40 * daylight()));
+    u64 bank = rgbs((int)(78 * dark), (int)(112 * dark), (int)(70 * dark), 0x80);
 
     rect(gs, left - 16.0f, RIVER_BED - 10.0f, left + 4.0f, 448.0f, bank);
     rect(gs, right - 4.0f, RIVER_BED - 10.0f, right + 16.0f, 448.0f, bank);
@@ -481,137 +717,210 @@ static void draw_river(GSGLOBAL *gs)
         float y = WATER_Y + 3.0f + (float)i * 2.4f;
         float shift = sinf(world_time * 0.08f + (float)i) * 6.0f;
 
-        line(
-            gs,
-            left + 10.0f + shift, y,
-            right - 18.0f + shift, y,
-            water_light
-        );
+        line(gs, left + 10.0f + shift, y, right - 18.0f + shift, y, water_light);
+    }
+
+    /* Sun glitter on the water */
+    for(int i=0; i<6; i++) {
+        float y = WATER_Y + 4.0f + (float)i * 3.4f;
+        float w = 18.0f + sinf(world_time * 0.12f + (float)i * 1.7f) * 10.0f;
+        float x = left + 120.0f + sinf(world_time * 0.05f + (float)i) * 40.0f;
+
+        rect(gs, x, y, x + w, y + 1.5f, rgbs(255, 248, 210, 0x30));
     }
 }
 
 static void draw_bridge(GSGLOBAL *gs)
 {
+    if(!area_river())
+        return;
+
     float left = BRIDGE_LEFT - camera_x;
     float right = BRIDGE_RIGHT - camera_x;
 
     if(right < -40.0f || left > SCREEN_W + 40.0f)
         return;
 
-    u64 wood = GS_SETREG_RGBAQ(146, 104, 62, 0x80, 0);
-    u64 wood_dark = GS_SETREG_RGBAQ(100, 68, 40, 0x80, 0);
-    u64 rail = GS_SETREG_RGBAQ(120, 82, 48, 0x80, 0);
+    float dark = 0.45f + daylight() * 0.55f;
 
-    /* Deck: it stops short of the far bank, so there is a gap to jump */
-    rect(gs, left, BRIDGE_Y, right, BRIDGE_Y + 10.0f, wood);
+    u64 wood = rgbs((int)(156 * dark), (int)(112 * dark), (int)(68 * dark), 0x80);
+    u64 wood_light = rgbs((int)(186 * dark), (int)(146 * dark), (int)(96 * dark), 0x80);
+    u64 wood_dark = rgbs((int)(96 * dark), (int)(64 * dark), (int)(38 * dark), 0x80);
+    u64 rail = rgbs((int)(120 * dark), (int)(82 * dark), (int)(48 * dark), 0x80);
 
-    for(float x=left; x<right; x+=14.0f) {
-        rect(gs, x, BRIDGE_Y, x + 2.0f, BRIDGE_Y + 12.0f, wood_dark);
-    }
+    /* Deck, drawn thick so it reads as a walkway, not a fence */
+    rect(gs, left - 18.0f, BRIDGE_Y, right, BRIDGE_Y + 13.0f, wood);
+    rect(gs, left - 18.0f, BRIDGE_Y, right, BRIDGE_Y + 3.0f, wood_light);
+
+    for(float x=left-18.0f; x<right; x+=16.0f)
+        rect(gs, x, BRIDGE_Y + 3.0f, x + 2.0f, BRIDGE_Y + 13.0f, wood_dark);
 
     /* Posts down into the water */
-    for(float x=left+30.0f; x<right-10.0f; x+=54.0f) {
-        rect(gs, x, BRIDGE_Y + 8.0f, x + 5.0f, RIVER_BED + 6.0f, wood_dark);
-    }
+    for(float x=left+30.0f; x<right-10.0f; x+=54.0f)
+        rect(gs, x, BRIDGE_Y + 11.0f, x + 5.0f, RIVER_BED + 6.0f, wood_dark);
 
-    /* Left rail, the far end has no rail: it is broken */
-    rect(gs, left, BRIDGE_Y - 26.0f, left + 5.0f, BRIDGE_Y + 10.0f, rail);
-    rect(gs, left, BRIDGE_Y - 26.0f, right - 8.0f, BRIDGE_Y - 20.0f, rail);
+    /* Left rail and the top beam. The far end stops, it is broken. */
+    rect(gs, left, BRIDGE_Y - 28.0f, left + 5.0f, BRIDGE_Y + 13.0f, rail);
+    rect(gs, left, BRIDGE_Y - 28.0f, right - 10.0f, BRIDGE_Y - 21.0f, rail);
 
-    for(float x=left+20.0f; x<right-40.0f; x+=26.0f) {
-        rect(gs, x, BRIDGE_Y - 26.0f, x + 4.0f, BRIDGE_Y, rail);
-    }
+    for(float x=left+20.0f; x<right-40.0f; x+=26.0f)
+        rect(gs, x, BRIDGE_Y - 28.0f, x + 4.0f, BRIDGE_Y, rail);
+
+    /* Splintered planks at the broken end */
+    tri(gs, right - 12.0f, BRIDGE_Y, right, BRIDGE_Y, right - 4.0f, BRIDGE_Y + 16.0f, wood_dark);
 }
 
 /* =========================================
-   TREES AND DETAILS
+   PLANTS
    ========================================= */
 
 static void draw_tree(
     GSGLOBAL *gs,
     float x,
     float base_y,
-    float scale
+    float scale,
+    int pal
 ) {
-    u64 trunk = GS_SETREG_RGBAQ(96, 66, 42, 0x80, 0);
-    u64 leaf1 = GS_SETREG_RGBAQ(64, 138, 76, 0x80, 0);
-    u64 leaf2 = GS_SETREG_RGBAQ(48, 116, 66, 0x80, 0);
-    u64 leaf3 = GS_SETREG_RGBAQ(82, 158, 88, 0x80, 0);
+    float dark = 0.42f + daylight() * 0.58f;
+    float sway = sinf(world_time * 0.02f + x * 0.01f) * 2.5f * scale;
 
-    rect(
-        gs,
-        x - 5.0f * scale, base_y - 58.0f * scale,
-        x + 5.0f * scale, base_y,
-        trunk
-    );
+    /* Wider or narrower crowns so the tree line is not a copy */
+    float wf = 0.82f + 0.30f * sinf(x * 0.021f + 1.3f);
 
-    tri(
-        gs,
-        x - 42.0f * scale, base_y - 52.0f * scale,
-        x + 42.0f * scale, base_y - 52.0f * scale,
-        x, base_y - 128.0f * scale,
-        leaf2
-    );
+    u64 trunk = rgbs((int)(96 * dark), (int)(66 * dark), (int)(42 * dark), 0x80);
+    u64 leaf1 = rgbs((int)(64 * dark), (int)(138 * dark), (int)(76 * dark), 0x80);
+    u64 leaf2 = rgbs((int)(48 * dark), (int)(116 * dark), (int)(66 * dark), 0x80);
+    u64 leaf3 = rgbs((int)(82 * dark), (int)(158 * dark), (int)(88 * dark), 0x80);
 
-    tri(
-        gs,
-        x - 34.0f * scale, base_y - 82.0f * scale,
-        x + 34.0f * scale, base_y - 82.0f * scale,
-        x, base_y - 146.0f * scale,
-        leaf1
-    );
+    if(pal == 3) {
+        leaf1 = rgbs((int)(70 * dark), (int)(124 * dark), (int)(104 * dark), 0x80);
+        leaf2 = rgbs((int)(54 * dark), (int)(104 * dark), (int)(90 * dark), 0x80);
+        leaf3 = rgbs((int)(90 * dark), (int)(146 * dark), (int)(118 * dark), 0x80);
+    }
 
-    tri(
-        gs,
-        x - 22.0f * scale, base_y - 108.0f * scale,
-        x + 22.0f * scale, base_y - 108.0f * scale,
-        x, base_y - 160.0f * scale,
-        leaf3
-    );
+    if(pal == 4) {
+        leaf1 = rgbs((int)(126 * dark), (int)(112 * dark), (int)(78 * dark), 0x80);
+        leaf2 = rgbs((int)(104 * dark), (int)(90 * dark), (int)(62 * dark), 0x80);
+        leaf3 = rgbs((int)(150 * dark), (int)(134 * dark), (int)(92 * dark), 0x80);
+    }
+
+    rect(gs, x - 5.0f*scale, base_y - 58.0f*scale,
+         x + 5.0f*scale, base_y, trunk);
+
+    tri(gs,
+        x - 42.0f*scale*wf + sway, base_y - 52.0f*scale,
+        x + 42.0f*scale*wf + sway, base_y - 52.0f*scale,
+        x + sway, base_y - 128.0f*scale,
+        leaf2);
+
+    tri(gs,
+        x - 34.0f*scale*wf + sway, base_y - 82.0f*scale,
+        x + 34.0f*scale*wf + sway, base_y - 82.0f*scale,
+        x + sway, base_y - 146.0f*scale,
+        leaf1);
+
+    tri(gs,
+        x - 22.0f*scale*wf + sway, base_y - 108.0f*scale,
+        x + 22.0f*scale*wf + sway, base_y - 108.0f*scale,
+        x + sway, base_y - 160.0f*scale,
+        leaf3);
+}
+
+static void draw_bamboo(GSGLOBAL *gs, float x, float base_y, float h)
+{
+    float dark = 0.6f + daylight() * 0.4f;
+    float sway = sinf(world_time * 0.03f + x * 0.02f) * 3.0f;
+
+    u64 stalk = rgbs((int)(132 * dark), (int)(164 * dark), (int)(86 * dark), 0x80);
+    u64 joint = rgbs((int)(104 * dark), (int)(132 * dark), (int)(70 * dark), 0x80);
+    u64 leaf = rgbs((int)(96 * dark), (int)(158 * dark), (int)(92 * dark), 0x80);
+
+    rect(gs, x - 2.5f + sway * 0.4f, base_y - h, x + 2.5f + sway * 0.4f, base_y, stalk);
+
+    for(float y = base_y - 20.0f; y > base_y - h; y -= 34.0f)
+        rect(gs, x - 3.0f, y, x + 3.0f, y + 2.0f, joint);
+
+    for(int i=0; i<4; i++) {
+        float y = base_y - h * 0.45f - (float)i * h * 0.13f;
+        float w = 16.0f - (float)i * 2.0f;
+
+        tri(gs, x + 2.0f, y, x + 2.0f + w, y - 6.0f, x + 2.0f, y + 6.0f, leaf);
+        tri(gs, x - 2.0f, y, x - 2.0f - w, y - 6.0f, x - 2.0f, y + 6.0f, leaf);
+    }
 }
 
 static void draw_trees(GSGLOBAL *gs)
 {
-    static const float far_x[8] = {
-        120.0f, 330.0f, 560.0f, 760.0f,
-        980.0f, 1620.0f, 1890.0f, 2180.0f
-    };
+    int pal = area_palette();
+    float width = area_width();
 
-    static const float near_x[9] = {
-        40.0f, 240.0f, 430.0f, 620.0f, 880.0f,
-        1080.0f, 1560.0f, 1960.0f, 2260.0f
-    };
+    int far_count = 10;
 
-    for(int i=0; i<8; i++) {
-        float sx = far_x[i] - camera_x * 0.85f;
+    for(int i=0; i<far_count; i++) {
+        float wx = (float)i * (width / (float)far_count) + 60.0f;
+        float sx = wx - camera_x * 0.85f;
 
         if(sx < -140.0f || sx > SCREEN_W + 140.0f)
             continue;
 
-        draw_tree(gs, sx, ground_y(far_x[i] + camera_x * 0.15f), 0.62f);
+        draw_tree(gs, sx, ground_y(wx + camera_x * 0.15f), 0.62f, pal);
     }
 
-    for(int i=0; i<9; i++) {
-        float sx = near_x[i] - camera_x;
+    for(int i=0; i<12; i++) {
+        float wx = (float)i * (width / 12.0f) + 20.0f;
+        float sx = wx - camera_x;
 
         if(sx < -180.0f || sx > SCREEN_W + 180.0f)
             continue;
 
-        draw_tree(gs, sx, ground_y(near_x[i]), 1.0f);
+        if(pal == 1) {
+            float base = ground_y(wx);
+            float h = 190.0f + (float)((i * 31) % 90);
+
+            draw_bamboo(gs, sx - 11.0f, base, h * 0.92f);
+            draw_bamboo(gs, sx + 12.0f, base, h * 0.84f);
+            draw_bamboo(gs, sx, base, h);
+        }
+        else {
+            draw_tree(gs, sx, ground_y(wx), 1.0f, pal);
+        }
+    }
+
+    /* Foreground grass blades */
+    float dark = 0.5f + daylight() * 0.5f;
+
+    for(int i=0; i<24; i++) {
+        float wx = (float)i * 90.0f + 30.0f;
+        float sx = wx - camera_x * 1.15f;
+
+        if(sx < -40.0f || sx > SCREEN_W + 40.0f)
+            continue;
+
+        float h = 16.0f + (float)((i * 17) % 12);
+        float sway = sinf(world_time * 0.05f + (float)i) * 3.0f;
+
+        line(gs, sx, 448.0f, sx + sway, 448.0f - h,
+             rgbs((int)(54 * dark), (int)(96 * dark), (int)(56 * dark), 0x80));
     }
 }
 
 static void draw_flowers(GSGLOBAL *gs)
 {
-    const u64 pink = GS_SETREG_RGBAQ(240, 158, 186, 0x80, 0);
-    const u64 white = GS_SETREG_RGBAQ(246, 240, 222, 0x80, 0);
-    const u64 yellow = GS_SETREG_RGBAQ(248, 214, 96, 0x80, 0);
+    float dark = 0.6f + daylight() * 0.4f;
 
-    for(int i=0; i<46; i++) {
-        float wx = (float)i * 62.0f + (float)((i * 29) % 37);
+    const u64 pink = rgbs((int)(240 * dark), (int)(158 * dark), (int)(186 * dark), 0x80);
+    const u64 white = rgbs((int)(246 * dark), (int)(240 * dark), (int)(222 * dark), 0x80);
+    const u64 yellow = rgbs((int)(248 * dark), (int)(214 * dark), (int)(96 * dark), 0x80);
+    const u64 stem = rgbs((int)(70 * dark), (int)(130 * dark), (int)(70 * dark), 0x80);
+
+    for(int i=0; i<78; i++) {
+        float wx = (float)i * 46.0f + (float)((i * 29) % 31);
         float sx = wx - camera_x;
 
         if(sx < -10.0f || sx > SCREEN_W + 10.0f)
+            continue;
+
+        if(over_river(wx))
             continue;
 
         float gy = support_y(wx);
@@ -619,91 +928,361 @@ static void draw_flowers(GSGLOBAL *gs)
 
         u64 color = (i % 3 == 0) ? pink : ((i % 3 == 1) ? white : yellow);
 
-        rect(gs, sx, y, sx + 4.0f, y + 4.0f, color);
-        rect(gs, sx + 1.0f, y + 4.0f, sx + 3.0f, y + 10.0f,
-             GS_SETREG_RGBAQ(70, 130, 70, 0x80, 0));
+        rect(gs, sx, y, sx + 5.0f, y + 5.0f, color);
+        rect(gs, sx + 2.0f, y + 2.0f, sx + 3.0f, y + 3.0f,
+             rgbs(255, 250, 220, 0x50));
+        rect(gs, sx + 1.0f, y + 5.0f, sx + 3.0f, y + 11.0f, stem);
     }
 }
 
-static void draw_birds(GSGLOBAL *gs)
+static void draw_mist(GSGLOBAL *gs)
 {
-    u64 bird = GS_SETREG_RGBAQ(58, 68, 84, 0x80, 0);
+    if(area_palette() != 3)
+        return;
 
-    for(int i=0; i<4; i++) {
-        float x = fmodf(
-            world_time * 0.35f + (float)i * 210.0f,
-            SCREEN_W + 200.0f
-        ) - 100.0f;
+    for(int i=0; i<5; i++) {
+        float y = 250.0f + (float)i * 26.0f +
+                  sinf(world_time * 0.01f + (float)i) * 5.0f;
+        float shift = sinf(world_time * 0.006f + (float)i * 1.3f) * 40.0f;
 
-        float y = 96.0f + sinf(world_time * 0.04f + (float)i) * 12.0f
-                  + (float)i * 14.0f;
-
-        float flap = sinf(world_time * 0.2f + (float)i) * 4.0f;
-
-        line(gs, x - 8.0f, y, x, y + flap, bird);
-        line(gs, x, y + flap, x + 8.0f, y, bird);
+        rect(gs, -40.0f + shift, y, SCREEN_W + 40.0f + shift, y + 14.0f,
+             rgbs(226, 234, 240, 0x14));
     }
 }
 
 /* =========================================
-   VIEWPOINTS
+   BUILDINGS
    ========================================= */
 
-static void draw_viewpoint(GSGLOBAL *gs, int index)
+static void draw_hut(GSGLOBAL *gs, float wx, float scale)
 {
-    float sx = view_x[index] - camera_x;
+    float sx = wx - camera_x;
 
-    if(sx < -140.0f || sx > SCREEN_W + 140.0f)
+    if(sx < -160.0f || sx > SCREEN_W + 160.0f)
         return;
 
-    float base = ground_y(view_x[index]);
+    float base = ground_y(wx);
+    float dark = 0.55f + daylight() * 0.45f;
 
-    u64 wood = GS_SETREG_RGBAQ(148, 82, 58, 0x80, 0);
-    u64 wood_dark = GS_SETREG_RGBAQ(104, 54, 40, 0x80, 0);
-    u64 roof = GS_SETREG_RGBAQ(78, 62, 50, 0x80, 0);
-    u64 done = GS_SETREG_RGBAQ(90, 210, 120, 0x80, 0);
-    u64 todo = GS_SETREG_RGBAQ(254, 222, 120, 0x80, 0);
+    u64 wall = rgbs((int)(196 * dark), (int)(176 * dark), (int)(140 * dark), 0x80);
+    u64 roof = rgbs((int)(118 * dark), (int)(82 * dark), (int)(60 * dark), 0x80);
+    u64 post = rgbs((int)(96 * dark), (int)(70 * dark), (int)(48 * dark), 0x80);
+    u64 door = rgbs((int)(70 * dark), (int)(52 * dark), (int)(38 * dark), 0x80);
 
-    /* Torii gate */
+    rect(gs, sx - 52.0f*scale, base - 74.0f*scale,
+         sx + 52.0f*scale, base, wall);
+
+    for(float x = -52.0f; x <= 52.0f; x += 26.0f)
+        rect(gs, sx + x*scale, base - 74.0f*scale,
+             sx + (x + 3.0f)*scale, base, post);
+
+    rect(gs, sx - 26.0f*scale, base - 40.0f*scale,
+         sx + 26.0f*scale, base, door);
+
+    tri(gs,
+        sx - 68.0f*scale, base - 70.0f*scale,
+        sx + 68.0f*scale, base - 70.0f*scale,
+        sx, base - 122.0f*scale,
+        roof);
+
+    /* Window with a warm light after dark */
+    rect(gs, sx + 14.0f*scale, base - 62.0f*scale,
+         sx + 34.0f*scale, base - 46.0f*scale, door);
+
+    if(daylight() < 0.45f)
+        rect(gs, sx + 16.0f*scale, base - 60.0f*scale,
+             sx + 32.0f*scale, base - 48.0f*scale, rgbs(250, 210, 120, 0x60));
+}
+
+/* Shrine hall: raised floor, wide roof, lantern pair */
+static void draw_shrine(GSGLOBAL *gs, float wx)
+{
+    float sx = wx - camera_x;
+
+    if(sx < -240.0f || sx > SCREEN_W + 240.0f)
+        return;
+
+    float base = ground_y(wx);
+    float dark = 0.55f + daylight() * 0.45f;
+
+    u64 stone = rgbs((int)(132 * dark), (int)(130 * dark), (int)(124 * dark), 0x80);
+    u64 wood = rgbs((int)(112 * dark), (int)(72 * dark), (int)(52 * dark), 0x80);
+    u64 roof = rgbs((int)(64 * dark), (int)(56 * dark), (int)(60 * dark), 0x80);
+    u64 wall = rgbs((int)(192 * dark), (int)(172 * dark), (int)(140 * dark), 0x80);
+    u64 lamp = rgbs(255, 214, 140, 0x80);
+
+    /* Stone steps */
+    for(int i=0; i<3; i++) {
+        rect(gs, sx - 96.0f + (float)i * 6.0f, base - (float)i * 6.0f,
+             sx + 96.0f - (float)i * 6.0f, base - (float)i * 6.0f + 6.0f, stone);
+    }
+
+    /* Platform */
+    rect(gs, sx - 90.0f, base - 22.0f, sx + 90.0f, base - 14.0f, wood);
+
+    /* Hall */
+    rect(gs, sx - 76.0f, base - 92.0f, sx + 76.0f, base - 22.0f, wall);
+
+    for(float x = -76.0f; x <= 76.0f; x += 25.0f)
+        rect(gs, sx + x, base - 92.0f, sx + x + 3.0f, base - 22.0f, wood);
+
+    /* Door and inner shadow */
+    rect(gs, sx - 20.0f, base - 62.0f, sx + 20.0f, base - 22.0f,
+         rgbs((int)(48 * dark), (int)(36 * dark), (int)(34 * dark), 0x80));
+
+    /* Roof with wide eaves */
+    tri(gs, sx - 110.0f, base - 88.0f, sx + 110.0f, base - 88.0f,
+        sx, base - 146.0f, roof);
+    rect(gs, sx - 112.0f, base - 92.0f, sx + 112.0f, base - 86.0f, roof);
+
+    /* Ridge beam ends */
+    rect(gs, sx - 118.0f, base - 94.0f, sx - 108.0f, base - 80.0f, wood);
+    rect(gs, sx + 108.0f, base - 94.0f, sx + 118.0f, base - 80.0f, wood);
+
+    /* Hanging lanterns, lit after dark */
+    for(int i=0; i<2; i++) {
+        float lx = sx + (i == 0 ? -58.0f : 58.0f);
+        float ly = base - 84.0f;
+
+        rect(gs, lx - 8.0f, ly, lx + 8.0f, ly + 16.0f,
+             daylight() < 0.6f ? lamp : wall);
+        rect(gs, lx - 10.0f, ly - 3.0f, lx + 10.0f, ly, wood);
+
+        if(daylight() < 0.6f)
+            rect(gs, lx - 18.0f, ly - 8.0f, lx + 18.0f, ly + 24.0f,
+                 rgbs(255, 206, 110, 0x16));
+    }
+}
+
+static void draw_huts(GSGLOBAL *gs)
+{
+    static const float hut_x[AREA_COUNT] = {
+        420.0f, 2150.0f, 760.0f, 2200.0f, 520.0f
+    };
+
+    draw_hut(gs, hut_x[cur_area], 0.9f);
+
+    if(cur_area == 0)
+        draw_hut(gs, 1520.0f, 0.7f);
+
+    if(cur_area == 3)
+        draw_hut(gs, 900.0f, 0.75f);
+
+    if(cur_area == 4)
+        draw_shrine(gs, 1100.0f);
+}
+
+/* =========================================
+   LANDMARKS (GATES)
+   ========================================= */
+
+static void draw_landmark(GSGLOBAL *gs, int index)
+{
+    float wx = (float)story_landmark_x(cur_area, index);
+    float sx = wx - camera_x;
+
+    if(sx < -160.0f || sx > SCREEN_W + 160.0f)
+        return;
+
+    float base = ground_y(wx);
+    float dark = 0.6f + daylight() * 0.4f;
+    int done = story_landmark_done(cur_area, index);
+
+    u64 wood = rgbs((int)(148 * dark), (int)(82 * dark), (int)(58 * dark), 0x80);
+    u64 wood_dark = rgbs((int)(104 * dark), (int)(54 * dark), (int)(40 * dark), 0x80);
+    u64 roof = rgbs((int)(78 * dark), (int)(62 * dark), (int)(50 * dark), 0x80);
+    u64 done_c = rgbs(90, 210, 120, 0x80);
+    u64 todo_c = rgbs(254, 222, 120, 0x80);
+
     rect(gs, sx - 52.0f, base - 108.0f, sx - 42.0f, base, wood);
     rect(gs, sx + 42.0f, base - 108.0f, sx + 52.0f, base, wood);
     rect(gs, sx - 66.0f, base - 122.0f, sx + 66.0f, base - 108.0f, wood_dark);
     rect(gs, sx - 58.0f, base - 96.0f, sx + 58.0f, base - 88.0f, wood);
     rect(gs, sx - 74.0f, base - 134.0f, sx + 74.0f, base - 122.0f, roof);
 
-    /* Stone lantern */
     rect(gs, sx - 6.0f, base - 26.0f, sx + 6.0f, base, wood_dark);
     rect(gs, sx - 12.0f, base - 36.0f, sx + 12.0f, base - 26.0f, wood);
 
-    /* Beacon */
     float bob = sinf(world_time * 0.06f + (float)index) * 4.0f;
-    u64 beacon = view_visited[index] ? done : todo;
+    u64 beacon = done ? done_c : todo_c;
 
-    rect(
-        gs,
-        sx - 7.0f, base - 172.0f + bob,
-        sx + 7.0f, base - 148.0f + bob,
-        beacon
-    );
+    /* Soft glow behind the beacon */
+    rect(gs, sx - 18.0f, base - 186.0f + bob, sx + 18.0f, base - 140.0f + bob,
+         rgbs(255, 226, 140, done ? 0x14 : 0x24));
 
-    tri(
-        gs,
+    rect(gs, sx - 7.0f, base - 172.0f + bob, sx + 7.0f, base - 148.0f + bob, beacon);
+
+    tri(gs,
         sx - 14.0f, base - 150.0f + bob,
         sx + 14.0f, base - 150.0f + bob,
         sx, base - 138.0f + bob,
-        beacon
-    );
+        beacon);
 
-    if(!view_visited[index]) {
-        rect(gs, sx - 2.0f, base - 148.0f + bob,
-             sx + 2.0f, base - 108.0f, beacon);
+    if(!done)
+        rect(gs, sx - 2.0f, base - 148.0f + bob, sx + 2.0f, base - 108.0f, beacon);
+}
+
+static void draw_landmarks(GSGLOBAL *gs)
+{
+    for(int i=0; i<AREA_VIEWS; i++)
+        draw_landmark(gs, i);
+}
+
+/* =========================================
+   PROPS
+   ========================================= */
+
+static void draw_prop(GSGLOBAL *gs, const PropPose *p)
+{
+    float sx = p->x - camera_x;
+
+    if(sx < -60.0f || sx > SCREEN_W + 60.0f)
+        return;
+
+    float base = ground_y(p->x);
+    float dark = 0.6f + daylight() * 0.4f;
+
+    if(p->kind == PROP_HERB) {
+        u64 stem = rgbs((int)(74 * dark), (int)(146 * dark), (int)(84 * dark), 0x80);
+        u64 leaf = rgbs((int)(120 * dark), (int)(190 * dark), (int)(110 * dark), 0x80);
+
+        rect(gs, sx - 1.0f, base - 18.0f, sx + 1.0f, base, stem);
+        tri(gs, sx - 1.0f, base - 14.0f, sx - 12.0f, base - 20.0f,
+            sx - 1.0f, base - 6.0f, leaf);
+        tri(gs, sx + 1.0f, base - 18.0f, sx + 12.0f, base - 24.0f,
+            sx + 1.0f, base - 10.0f, leaf);
+        rect(gs, sx - 3.0f, base - 26.0f, sx + 3.0f, base - 20.0f,
+             rgbs(226, 244, 180, 0x70));
+        return;
+    }
+
+    if(p->kind == PROP_LAMP) {
+        u64 post = rgbs((int)(92 * dark), (int)(66 * dark), (int)(46 * dark), 0x80);
+        u64 stone = rgbs((int)(150 * dark), (int)(148 * dark), (int)(140 * dark), 0x80);
+
+        rect(gs, sx - 3.0f, base - 44.0f, sx + 3.0f, base, post);
+        rect(gs, sx - 13.0f, base - 50.0f, sx + 13.0f, base - 34.0f, stone);
+        tri(gs, sx - 17.0f, base - 50.0f, sx + 17.0f, base - 50.0f,
+            sx, base - 62.0f, stone);
+
+        /* Lit at dusk and night */
+        if(daylight() < 0.6f) {
+            rect(gs, sx - 9.0f, base - 48.0f, sx + 9.0f, base - 36.0f,
+                 rgbs(255, 214, 120, 0x70));
+            rect(gs, sx - 16.0f, base - 56.0f, sx + 16.0f, base - 30.0f,
+                 rgbs(255, 206, 110, 0x18));
+        }
+
+        return;
+    }
+
+    /* Flower offering */
+    u64 petal = rgbs((int)(246 * dark), (int)(176 * dark), (int)(210 * dark), 0x80);
+    u64 stem = rgbs((int)(86 * dark), (int)(150 * dark), (int)(86 * dark), 0x80);
+
+    rect(gs, sx - 1.0f, base - 16.0f, sx + 1.0f, base, stem);
+    rect(gs, sx - 6.0f, base - 22.0f, sx + 6.0f, base - 14.0f, petal);
+    rect(gs, sx - 3.0f, base - 25.0f, sx + 3.0f, base - 17.0f,
+         rgbs(252, 230, 150, 0x80));
+}
+
+static void draw_props(GSGLOBAL *gs)
+{
+    PropPose list[PROP_MAX];
+    int count = story_props(cur_area, list);
+
+    for(int i=0; i<count; i++) {
+        if(list[i].taken)
+            continue;
+
+        draw_prop(gs, &list[i]);
     }
 }
 
-static void draw_viewpoints(GSGLOBAL *gs)
+/* =========================================
+   VILLAGERS
+   ========================================= */
+
+static const int villager_rgb[VILLAGER_COUNT][3] = {
+    {196, 168, 132}, {128, 150, 96}, {112, 128, 156}, {96, 140, 156},
+    {168, 136, 96},  {176, 120, 140}, {140, 116, 92}, {212, 140, 120},
+    {108, 132, 120}, {120, 160, 124}, {172, 150, 178}, {186, 118, 96}
+};
+
+static void draw_villager_figure(
+    GSGLOBAL *gs,
+    float sx,
+    float base,
+    int color,
+    float phase
+) {
+    float dark = 0.45f + daylight() * 0.55f;
+    int r = villager_rgb[color][0];
+    int g = villager_rgb[color][1];
+    int b = villager_rgb[color][2];
+
+    u64 body = rgbs((int)(r * dark), (int)(g * dark), (int)(b * dark), 0x80);
+    u64 legs = rgbs((int)(70 * dark), (int)(64 * dark), (int)(60 * dark), 0x80);
+    u64 skin = rgbs((int)(226 * dark), (int)(186 * dark), (int)(148 * dark), 0x80);
+    u64 hat = rgbs((int)(150 * dark), (int)(126 * dark), (int)(92 * dark), 0x80);
+
+    float sway = sinf(phase) * 1.5f;
+
+    rect(gs, sx - 7.0f + sway, base - 24.0f, sx - 1.0f + sway, base, legs);
+    rect(gs, sx + 1.0f - sway, base - 24.0f, sx + 7.0f - sway, base, legs);
+
+    tri(gs, sx - 11.0f, base - 30.0f, sx + 11.0f, base - 30.0f,
+        sx, base - 6.0f, body);
+    rect(gs, sx - 11.0f, base - 54.0f, sx + 11.0f, base - 28.0f, body);
+
+    rect(gs, sx - 6.0f, base - 66.0f, sx + 6.0f, base - 54.0f, skin);
+    rect(gs, sx - 12.0f, base - 72.0f, sx + 12.0f, base - 66.0f, hat);
+    rect(gs, sx - 6.0f, base - 78.0f, sx + 6.0f, base - 72.0f, hat);
+}
+
+static void draw_villagers(GSGLOBAL *gs)
 {
-    for(int i=0; i<VIEW_COUNT; i++)
-        draw_viewpoint(gs, i);
+    for(int i=0; i<VILLAGER_COUNT; i++) {
+        VillagerPose pose;
+
+        if(!story_villager(i, &pose) || !pose.visible)
+            continue;
+
+        float sx = pose.x - camera_x;
+
+        if(sx < -80.0f || sx > SCREEN_W + 80.0f)
+            continue;
+
+        float base = ground_y(pose.x);
+
+        draw_villager_figure(gs, sx, base, pose.color,
+                             world_time * 0.03f + (float)i);
+
+        /* Warm name tag when the walker is close */
+        float dist = fabsf(pose.x - player_x);
+
+        if(dist < 190.0f) {
+            float w = text_width(pose.name, 1.5f);
+
+            rect(gs, sx - w * 0.5f - 6.0f, base - 100.0f,
+                 sx + w * 0.5f + 6.0f, base - 84.0f,
+                 rgbs(12, 18, 16, 0x50));
+
+            draw_text(gs, pose.name, sx - w * 0.5f, base - 98.0f, 1.5f,
+                      rgbs(248, 246, 236, 0x80));
+
+            if(dist < 120.0f && pose.activity[0] != '\0') {
+                float aw = text_width(pose.activity, 1.0f);
+
+                rect(gs, sx - aw * 0.5f - 5.0f, base - 118.0f,
+                     sx + aw * 0.5f + 5.0f, base - 107.0f,
+                     rgbs(10, 16, 14, 0x60));
+
+                draw_text(gs, pose.activity, sx - aw * 0.5f, base - 116.0f, 1.0f,
+                          rgbs(224, 232, 214, 0x80));
+            }
+        }
+    }
 }
 
 /* =========================================
@@ -714,52 +1293,215 @@ static void draw_player(GSGLOBAL *gs)
 {
     float x = player_x - camera_x;
     float y = player_y;
-
     float f = (float)player_facing;
     float swing = 0.0f;
+    float dark = 0.5f + daylight() * 0.5f;
 
-    if(player_on_ground) {
+    if(player_on_ground)
         swing = sinf(walk_anim) * (player_running ? 8.0f : 5.0f);
-    }
 
-    u64 coat = GS_SETREG_RGBAQ(52, 74, 108, 0x80, 0);
-    u64 coat_dark = GS_SETREG_RGBAQ(36, 52, 80, 0x80, 0);
-    u64 trousers = GS_SETREG_RGBAQ(60, 56, 62, 0x80, 0);
-    u64 boots = GS_SETREG_RGBAQ(78, 52, 34, 0x80, 0);
-    u64 skin = GS_SETREG_RGBAQ(232, 190, 152, 0x80, 0);
-    u64 hat = GS_SETREG_RGBAQ(214, 196, 140, 0x80, 0);
-    u64 bag = GS_SETREG_RGBAQ(126, 92, 58, 0x80, 0);
+    u64 coat = rgbs((int)(52 * dark), (int)(74 * dark), (int)(108 * dark), 0x80);
+    u64 coat_dark = rgbs((int)(36 * dark), (int)(52 * dark), (int)(80 * dark), 0x80);
+    u64 trousers = rgbs((int)(60 * dark), (int)(56 * dark), (int)(62 * dark), 0x80);
+    u64 boots = rgbs((int)(78 * dark), (int)(52 * dark), (int)(34 * dark), 0x80);
+    u64 skin = rgbs((int)(232 * dark), (int)(190 * dark), (int)(152 * dark), 0x80);
+    u64 hat = rgbs((int)(214 * dark), (int)(196 * dark), (int)(140 * dark), 0x80);
+    u64 bag = rgbs((int)(126 * dark), (int)(92 * dark), (int)(58 * dark), 0x80);
+    u64 scarf = rgbs(232, 148, 120, 0x80);
+
+    /* Shadow */
+    rect(gs, x - 16.0f, y - 4.0f, x + 16.0f, y + 2.0f,
+         rgbs(20, 30, 24, 0x30));
+
+    /* Scarf trail */
+    for(int i=0; i<4; i++) {
+        float wave = sinf(scarf_time + (float)i * 0.8f) * 3.0f;
+        float sx = x - f * (14.0f + (float)i * 7.0f);
+        float sy = y - 58.0f + (float)i * 2.0f + wave;
+
+        rect(gs, sx - 4.0f, sy, sx + 4.0f, sy + 6.0f, scarf);
+    }
 
     /* Backpack */
     rect(gs, x - 22.0f*f, y - 62.0f, x - 8.0f*f, y - 30.0f, bag);
 
     /* Legs */
-    rect(gs, x - 10.0f + swing * 0.3f, y - 26.0f,
-         x - 2.0f + swing * 0.3f, y - 2.0f, trousers);
-    rect(gs, x + 2.0f - swing * 0.3f, y - 26.0f,
-         x + 10.0f - swing * 0.3f, y - 2.0f, trousers);
+    rect(gs, x - 10.0f + swing*0.3f, y - 26.0f,
+         x - 2.0f + swing*0.3f, y - 2.0f, trousers);
+    rect(gs, x + 2.0f - swing*0.3f, y - 26.0f,
+         x + 10.0f - swing*0.3f, y - 2.0f, trousers);
 
     /* Boots */
-    rect(gs, x - 12.0f + swing * 0.3f, y - 8.0f,
-         x - 1.0f + swing * 0.3f, y, boots);
-    rect(gs, x + 1.0f - swing * 0.3f, y - 8.0f,
-         x + 12.0f - swing * 0.3f, y, boots);
+    rect(gs, x - 12.0f + swing*0.3f, y - 8.0f,
+         x - 1.0f + swing*0.3f, y, boots);
+    rect(gs, x + 1.0f - swing*0.3f, y - 8.0f,
+         x + 12.0f - swing*0.3f, y, boots);
 
     /* Coat */
-    tri(gs, x - 13.0f, y - 34.0f, x + 13.0f, y - 34.0f,
-        x, y - 4.0f, coat_dark);
+    tri(gs, x - 13.0f, y - 34.0f, x + 13.0f, y - 34.0f, x, y - 4.0f, coat_dark);
     rect(gs, x - 13.0f, y - 62.0f, x + 13.0f, y - 30.0f, coat);
 
     /* Arm */
-    rect(gs, x + 5.0f*f - 4.0f - swing * 0.5f, y - 58.0f,
-         x + 5.0f*f + 4.0f - swing * 0.5f, y - 34.0f, coat_dark);
+    rect(gs, x + 5.0f*f - 4.0f - swing*0.5f, y - 58.0f,
+         x + 5.0f*f + 4.0f - swing*0.5f, y - 34.0f, coat_dark);
 
     /* Head */
     rect(gs, x - 8.0f, y - 78.0f, x + 8.0f, y - 62.0f, skin);
 
+    /* Scarf knot */
+    rect(gs, x - 9.0f, y - 64.0f, x + 9.0f, y - 58.0f, scarf);
+
     /* Hat */
     rect(gs, x - 14.0f, y - 84.0f, x + 14.0f, y - 78.0f, hat);
     rect(gs, x - 8.0f, y - 90.0f, x + 8.0f, y - 84.0f, hat);
+}
+
+/* =========================================
+   SMALL WILDLIFE
+   ========================================= */
+
+static void draw_birds(GSGLOBAL *gs)
+{
+    u64 bird = rgbs(58, 68, 84, 0x80);
+
+    for(int i=0; i<5; i++) {
+        float x = fmodf(world_time * 0.35f + (float)i * 210.0f, SCREEN_W + 200.0f)
+                  - 100.0f;
+        float y = 96.0f + sinf(world_time * 0.04f + (float)i) * 12.0f
+                  + (float)i * 14.0f;
+        float flap = sinf(world_time * 0.2f + (float)i) * 4.0f;
+
+        line(gs, x - 8.0f, y, x, y + flap, bird);
+        line(gs, x, y + flap, x + 8.0f, y, bird);
+    }
+}
+
+static void draw_fireflies(GSGLOBAL *gs)
+{
+    if(daylight() > 0.35f)
+        return;
+
+    for(int i=0; i<16; i++) {
+        float wx = (float)i * 190.0f + 60.0f;
+        float sx = wx - camera_x;
+
+        if(sx < -20.0f || sx > SCREEN_W + 20.0f)
+            continue;
+
+        float y = 300.0f + sinf(world_time * 0.03f + (float)i) * 40.0f;
+        float pulse = 0.4f + 0.6f * (0.5f + 0.5f * sinf(world_time * 0.09f + (float)i));
+
+        draw_disc(gs, sx, y, 3.0f, rgbs(220, 250, 150, (int)(0x20 * pulse)));
+        rect(gs, sx - 1.0f, y - 1.0f, sx + 1.0f, y + 1.0f,
+             rgbs(240, 255, 190, (int)(0x70 * pulse)));
+    }
+}
+
+static void draw_butterflies(GSGLOBAL *gs)
+{
+    if(daylight() < 0.5f)
+        return;
+
+    for(int i=0; i<7; i++) {
+        float wx = (float)i * 380.0f + 120.0f;
+        float sx = wx - camera_x;
+
+        if(sx < -30.0f || sx > SCREEN_W + 30.0f)
+            continue;
+
+        float t = world_time * 0.02f + (float)i;
+        float y = 300.0f + sinf(t * 1.7f) * 26.0f + sinf(t * 0.6f) * 12.0f;
+        float x = sx + cosf(t * 1.1f) * 18.0f;
+        float flap = 2.0f + fabsf(sinf(world_time * 0.14f + (float)i)) * 3.0f;
+
+        u64 wing = (i % 2 == 0)
+            ? rgbs(250, 214, 120, 0x80)
+            : rgbs(240, 170, 200, 0x80);
+
+        rect(gs, x - flap, y, x, y + 4.0f, wing);
+        rect(gs, x, y, x + flap, y + 4.0f, wing);
+        rect(gs, x - 1.0f, y + 1.0f, x + 1.0f, y + 3.0f, rgbs(60, 50, 40, 0x80));
+    }
+}
+
+static void draw_leaves(GSGLOBAL *gs)
+{
+    if(area_palette() != 1)
+        return;
+
+    u64 leaf = rgbs(150, 176, 96, 0x80);
+
+    for(int i=0; i<14; i++) {
+        float wx = (float)i * 240.0f;
+        float sx = wx - camera_x + sinf(world_time * 0.01f + (float)i) * 30.0f;
+
+        if(sx < -20.0f || sx > SCREEN_W + 20.0f)
+            continue;
+
+        float y = fmodf(world_time * 0.25f + (float)i * 47.0f, 360.0f) + 40.0f;
+        float tilt = sinf(world_time * 0.06f + (float)i) * 3.0f;
+
+        rect(gs, sx + tilt, y, sx + tilt + 5.0f, y + 2.0f, leaf);
+    }
+}
+
+/* =========================================
+   INPUT
+   ========================================= */
+
+typedef struct {
+    int move;
+    int run;
+    int jump;
+    int interact;
+    int rest;
+} InputFrame;
+
+static InputFrame read_input(void)
+{
+    InputFrame in;
+
+    in.move = 0;
+    in.run = 0;
+    in.jump = 0;
+    in.interact = 0;
+    in.rest = 0;
+
+    if(pad_ready && padGetState(0,0) == PAD_STATE_STABLE) {
+        if(!analog_requested) {
+            padSetMainMode(0,0,PAD_MMODE_DUALSHOCK,PAD_MMODE_LOCK);
+            analog_requested = 1;
+        }
+
+        if(padRead(0,0,&pad)) {
+            if(!(pad.btns & PAD_LEFT))
+                in.move = -1;
+
+            if(!(pad.btns & PAD_RIGHT))
+                in.move = 1;
+
+            int lx = (int)pad.ljoy_h;
+
+            if(lx > 0 && lx < 93)
+                in.move = -1;
+            else if(lx > 163)
+                in.move = 1;
+
+            if(!(pad.btns & PAD_R1))
+                in.run = 1;
+
+            if(!(pad.btns & PAD_CROSS))
+                in.jump = 1;
+
+            if(!(pad.btns & PAD_CIRCLE))
+                in.interact = 1;
+
+            if(!(pad.btns & PAD_L1))
+                in.rest = 1;
+        }
+    }
+
+    return in;
 }
 
 /* =========================================
@@ -768,6 +1510,9 @@ static void draw_player(GSGLOBAL *gs)
 
 static void reset_game(void)
 {
+    story_init();
+
+    cur_area = 0;
     player_x = 90.0f;
     player_y = support_y(player_x);
     player_vy = 0.0f;
@@ -779,85 +1524,64 @@ static void reset_game(void)
 
     camera_x = 0.0f;
 
-    views_done = 0;
-    for(int i=0; i<VIEW_COUNT; i++)
-        view_visited[i] = 0;
-
     game_state = GAME_PLAY;
     state_timer = 0.0f;
-    hint_timer = 300.0f;
+    hint_timer = 240.0f;
+    gate_locked_flash = 0;
 
     printf("[Valley Walk] New walk\n");
 }
 
-static void update_player(void)
+static void enter_area(int area, float spawn_x)
 {
-    int move = 0;
-    int running = 0;
-    int jump_down = 0;
+    cur_area = area;
+    player_x = spawn_x;
+    player_y = support_y(player_x);
+    player_vy = 0.0f;
+    player_on_ground = 1;
+    water_time = 0.0f;
 
-    if(pad_ready && padGetState(0,0) == PAD_STATE_STABLE) {
-        if(!analog_requested) {
-            padSetMainMode(0,0,PAD_MMODE_DUALSHOCK,PAD_MMODE_LOCK);
-            analog_requested = 1;
-        }
+    camera_x = clampf(player_x - CAM_OFFSET, 0.0f, area_width() - SCREEN_W);
+}
 
-        if(padRead(0,0,&pad)) {
-            if(!(pad.btns & PAD_LEFT))
-                move = -1;
+static void update_player(InputFrame in)
+{
+    int jump_pressed = in.jump && !cross_prev;
+    int talk_pressed = in.interact && !circle_prev;
 
-            if(!(pad.btns & PAD_RIGHT))
-                move = 1;
+    cross_prev = in.jump;
+    circle_prev = in.interact;
 
-            int lx = (int)pad.ljoy_h;
+    player_running = in.run && in.move != 0;
 
-            if(lx > 0 && lx < 93)
-                move = -1;
-            else if(lx > 163)
-                move = 1;
+    float speed = player_running ? 4.0f : 2.2f;
 
-            if(!(pad.btns & PAD_R1))
-                running = 1;
+    if(in.move != 0) {
+        float nx = player_x + (float)in.move * speed;
 
-            if(!(pad.btns & PAD_CROSS))
-                jump_down = 1;
-        }
-    }
-
-    int jump_pressed = jump_down && !cross_prev;
-    cross_prev = jump_down;
-
-    player_running = running && move != 0;
-
-    float speed = player_running ? 4.0f : 2.1f;
-
-    if(move != 0) {
-        float nx = player_x + (float)move * speed;
-
-        /* Block a step up that is too tall, allow a step down */
         if(!player_on_ground || support_y(nx) >= player_y - 24.0f)
             player_x = nx;
 
-        player_facing = move;
+        player_facing = in.move;
         walk_anim += player_running ? 0.34f : 0.20f;
     }
     else {
         walk_anim *= 0.85f;
     }
 
-    if(player_x < 10.0f)
-        player_x = 10.0f;
+    float width = area_width();
 
-    if(player_x > WORLD_W - 10.0f)
-        player_x = WORLD_W - 10.0f;
+    if(player_x < 14.0f)
+        player_x = 14.0f;
 
-    /* Jump */
+    if(player_x > width - 14.0f)
+        player_x = width - 14.0f;
+
     if(jump_pressed && player_on_ground) {
         player_vy = -9.0f;
         player_on_ground = 0;
     }
 
-    /* Gravity */
     player_vy += 0.55f;
     player_y += player_vy;
 
@@ -872,18 +1596,19 @@ static void update_player(void)
         player_on_ground = 0;
     }
 
-    /* Water hazard: stand in the river too long.
-       Standing on the wooden deck is safe, the water under it is not. */
-    int on_deck = player_x > BRIDGE_LEFT && player_x < BRIDGE_RIGHT &&
+    scarf_time += 0.08f + (player_running ? 0.1f : 0.0f);
+
+    /* River hazard */
+    int on_deck = area_river() &&
+                  player_x > BRIDGE_LEFT && player_x < BRIDGE_RIGHT &&
                   player_y < BRIDGE_Y + 4.0f;
 
-    int in_river = over_river(player_x) && !on_deck &&
+    int in_river = area_river() && over_river(player_x) && !on_deck &&
                    player_y > WATER_Y - 2.0f;
 
     if(in_river) {
         water_time += 1.0f;
 
-        /* Slow current pulls the walker down stream */
         float nx = player_x - 0.5f;
 
         if(support_y(nx) >= player_y - 6.0f)
@@ -897,34 +1622,43 @@ static void update_player(void)
     }
 
     if(water_time > 70.0f) {
-        game_state = GAME_CAUGHT;
+        game_state = GAME_WON;
         state_timer = 220.0f;
 
         printf("[Valley Walk] Caught by the river\n");
     }
 
-    /* Viewpoint check */
-    if(game_state == GAME_PLAY && player_on_ground) {
-        for(int i=0; i<VIEW_COUNT; i++) {
-            if(view_visited[i])
-                continue;
+    /* Talk, pick up, read a gate */
+    if(talk_pressed && game_state == GAME_PLAY)
+        story_interact();
 
-            if(fabsf(player_x - view_x[i]) < 34.0f) {
-                view_visited[i] = 1;
-                views_done++;
+    /* Area gates at both ends of the trail */
+    if(game_state == GAME_PLAY) {
+        if(player_x > width - 40.0f && in.move > 0) {
+            if(cur_area + 1 < story_area_count()) {
+                if(story_area_open(cur_area + 1)) {
+                    enter_area(cur_area + 1, 60.0f);
+                    story_dialog_clear();
+                }
+                else if(gate_locked_flash <= 0) {
+                    gate_locked_flash = 180;
 
-                printf("[Valley Walk] Viewpoint %d/%d\n",
-                       views_done, VIEW_COUNT);
-
-                if(views_done >= VIEW_COUNT) {
-                    game_state = GAME_WON;
-                    state_timer = 300.0f;
-
-                    printf("[Valley Walk] Mission complete\n");
+                    printf("[Valley Walk] Trail locked\n");
                 }
             }
         }
+        else if(player_x < 40.0f && in.move < 0 && cur_area > 0) {
+            enter_area(cur_area - 1, story_area_info(cur_area - 1)->width - 60.0f);
+            story_dialog_clear();
+        }
     }
+
+    if(gate_locked_flash > 0)
+        gate_locked_flash--;
+
+    /* Rest: L1 passes the hours faster */
+    if(in.rest && game_state == GAME_PLAY)
+        story_rest(1);
 }
 
 static void update_camera(void)
@@ -934,8 +1668,8 @@ static void update_camera(void)
     if(target < 0.0f)
         target = 0.0f;
 
-    if(target > WORLD_W - SCREEN_W)
-        target = WORLD_W - SCREEN_W;
+    if(target > area_width() - SCREEN_W)
+        target = area_width() - SCREEN_W;
 
     camera_x += (target - camera_x) * 0.14f;
 }
@@ -947,70 +1681,182 @@ static void update_state(void)
     if(hint_timer > 0.0f)
         hint_timer -= 1.0f;
 
-    if(game_state == GAME_PLAY)
+    if(game_state == GAME_PLAY) {
+        if(story_ending_active()) {
+            game_state = GAME_ENDING;
+            printf("[Valley Walk] Ending\n");
+        }
+
         return;
+    }
 
-    state_timer -= 1.0f;
+    if(game_state == GAME_WON) {
+        state_timer -= 1.0f;
 
-    if(state_timer <= 0.0f)
-        reset_game();
+        if(state_timer <= 0.0f) {
+            float px = 60.0f;
+            float py = 0.0f;
+            int area = cur_area;
+
+            story_respawn(&px, &py, &area);
+            enter_area(area, px);
+
+            game_state = GAME_PLAY;
+            water_time = 0.0f;
+        }
+
+        return;
+    }
+
+    if(game_state == GAME_ENDING) {
+        InputFrame in = read_input();
+
+        if(in.jump && !cross_prev) {
+            cross_prev = 1;
+            reset_game();
+        }
+        else if(!in.jump) {
+            cross_prev = 0;
+        }
+    }
 }
 
 /* =========================================
-   HUD TEXT
+   HUD
    ========================================= */
+
+static void panel_box(
+    GSGLOBAL *gs,
+    float x1, float y1,
+    float x2, float y2
+) {
+    rect(gs, x1, y1, x2, y2, rgbs(10, 16, 14, 0x76));
+    rect(gs, x1, y1, x2, y1 + 1.5f, rgbs(146, 168, 138, 0x30));
+    rect(gs, x1, y1, x1 + 1.5f, y2, rgbs(146, 168, 138, 0x20));
+}
 
 static void draw_hud(GSGLOBAL *gs)
 {
-    const u64 panel = GS_SETREG_RGBAQ(14, 20, 18, 0x60, 0);
-    const u64 white = GS_SETREG_RGBAQ(248, 248, 244, 0x80, 0);
-    const u64 soft = GS_SETREG_RGBAQ(198, 218, 198, 0x80, 0);
-    const u64 gold = GS_SETREG_RGBAQ(250, 216, 110, 0x80, 0);
+    const u64 white = rgbs(248, 248, 244, 0x80);
+    const u64 soft = rgbs(198, 218, 198, 0x80);
+    const u64 gold = rgbs(250, 216, 110, 0x80);
+    const u64 dim = rgbs(168, 186, 170, 0x80);
 
-    char progress[32];
+    char buf[96];
 
-    /* Title and objective */
-    rect(gs, 16.0f, 16.0f, 190.0f, 74.0f, panel);
-    draw_text(gs, "VALLEY WALK", 28.0f, 24.0f, 2.0f, white);
+    /* Area and clock */
+    panel_box(gs, 14.0f, 14.0f, 372.0f, 76.0f);
+    draw_text(gs, story_area_info(cur_area)->name, 26.0f, 22.0f, 2.0f, white);
+    draw_text(gs, story_time_text(), 26.0f, 50.0f, 1.5f, soft);
 
-    snprintf(progress, sizeof(progress),
-             "VIEWPOINTS %d/%d", views_done, VIEW_COUNT);
+    /* Quest panel */
+    panel_box(gs, 384.0f, 14.0f, 626.0f, 182.0f);
 
-    draw_text(gs, progress, 28.0f, 50.0f, 2.0f, soft);
+    snprintf(buf, sizeof(buf), "TASK %d OF %d",
+             story_done_count() + (story_ending_active() ? 0 : 1),
+             story_total_count());
 
-    /* Goal hint at the start */
-    if(hint_timer > 0.0f && game_state == GAME_PLAY) {
-        rect(gs, 168.0f, 160.0f, 474.0f, 198.0f, panel);
-        draw_text_center(gs, "VISIT 3 VIEWPOINTS", 171.0f, 2.0f, gold);
+    draw_text(gs, buf, 396.0f, 22.0f, 1.5f, gold);
+    draw_text(gs, story_quest_area(), 396.0f, 40.0f, 1.5f, dim);
+
+    draw_text_wrap(gs, story_quest_title(), 396.0f, 60.0f, 1.5f,
+                   214.0f, white, 1);
+    draw_text_wrap(gs, story_quest_hint(), 396.0f, 82.0f, 1.25f,
+                   214.0f, soft, 4);
+
+    /* Progress dots for collect and visit tasks */
+    int need = story_quest_need();
+    int have = story_quest_progress();
+
+    if(need > 0) {
+        for(int i=0; i<need && i<8; i++) {
+            float x = 396.0f + (float)i * 16.0f;
+
+            rect(gs, x, 150.0f, x + 10.0f, 160.0f,
+                 i < have ? gold : rgbs(74, 88, 78, 0x76));
+        }
     }
 
     /* Controls */
-    rect(gs, 16.0f, 400.0f, 624.0f, 436.0f, panel);
+    panel_box(gs, 14.0f, 402.0f, 626.0f, 436.0f);
     draw_text(
         gs,
-        "D-PAD WALK   CROSS JUMP   R1 RUN",
-        30.0f, 410.0f, 2.0f, soft
+        "D-PAD WALK  CROSS JUMP  R1 RUN  CIRCLE TALK  L1 REST",
+        26.0f, 412.0f, 1.4f, soft
     );
 
-    /* Mission result */
-    if(game_state == GAME_WON) {
-        rect(gs, 0.0f, 0.0f, SCREEN_W, 8.0f, gold);
-        rect(gs, 0.0f, 440.0f, SCREEN_W, 448.0f, gold);
-        rect(gs, 110.0f, 150.0f, 530.0f, 250.0f, panel);
-
-        draw_text_center(gs, "MISSION COMPLETE", 172.0f, 3.0f, gold);
-        draw_text_center(gs, "ALL VIEWPOINTS FOUND", 216.0f, 2.0f, white);
+    /* Start hint */
+    if(hint_timer > 0.0f && game_state == GAME_PLAY) {
+        panel_box(gs, 130.0f, 236.0f, 510.0f, 292.0f);
+        draw_text_center(gs, "VALLEY WALK", 246.0f, 2.5f, gold);
+        draw_text_center(gs, "FIND THE GLOWING GATES", 274.0f, 1.5f, white);
     }
-    else if(game_state == GAME_CAUGHT) {
-        u64 red = GS_SETREG_RGBAQ(206, 82, 64, 0x80, 0);
+
+    /* Dialog */
+    if(story_dialog_active()) {
+        panel_box(gs, 40.0f, 320.0f, 600.0f, 392.0f);
+        rect(gs, 40.0f, 320.0f, 600.0f, 324.0f, gold);
+        draw_text_wrap(gs, story_dialog(), 56.0f, 334.0f, 1.6f, 520.0f, white, 3);
+        draw_text(gs, "CIRCLE TO CLOSE", 460.0f, 376.0f, 1.0f, dim);
+    }
+
+    /* Quest notice */
+    if(story_notice_active() && !story_ending_active()) {
+        float w = text_width(story_notice(), 1.6f);
+
+        rect(gs, (SCREEN_W - w) * 0.5f - 16.0f, 186.0f,
+             (SCREEN_W + w) * 0.5f + 16.0f, 220.0f, rgbs(10, 16, 14, 0x76));
+
+        draw_text_center(gs, story_notice(), 196.0f, 1.6f, gold);
+    }
+
+    /* Locked trail */
+    if(gate_locked_flash > 0) {
+        rect(gs, 140.0f, 186.0f, 500.0f, 226.0f, rgbs(10, 16, 14, 0x76));
+        draw_text_center(gs, "TRAIL LOCKED. FINISH THE TASK", 196.0f, 1.5f,
+                         rgbs(236, 152, 120, 0x80));
+    }
+
+    /* Caught */
+    if(game_state == GAME_WON) {
+        u64 red = rgbs(206, 82, 64, 0x80);
 
         rect(gs, 0.0f, 0.0f, SCREEN_W, 8.0f, red);
         rect(gs, 0.0f, 440.0f, SCREEN_W, 448.0f, red);
-        rect(gs, 90.0f, 150.0f, 550.0f, 250.0f, panel);
+        panel_box(gs, 90.0f, 150.0f, 550.0f, 250.0f);
 
         draw_text_center(gs, "CAUGHT BY THE RIVER", 172.0f, 3.0f, red);
         draw_text_center(gs, "STAY ON THE TRAIL", 216.0f, 2.0f, white);
     }
+}
+
+static void draw_ending(GSGLOBAL *gs)
+{
+    rect(gs, 0.0f, 0.0f, SCREEN_W, SCREEN_H, rgbs(10, 12, 22, 0x74));
+
+    const u64 gold = rgbs(250, 220, 130, 0x80);
+    const u64 white = rgbs(248, 248, 244, 0x80);
+    const u64 soft = rgbs(210, 222, 210, 0x80);
+
+    for(int i=4; i>=0; i--) {
+        float y = 120.0f + (float)i * 34.0f;
+
+        rect(gs, 120.0f, y, 520.0f, y + 28.0f,
+             rgbs(255, 214, 150, (int)(0x06 + 0x02 * (float)i)));
+    }
+
+    draw_text_center(gs, story_ending_line(0), 110.0f, 3.0f, gold);
+
+    for(int i=1; i<6; i++) {
+        if(story_ending_line(i)[0] == '\0')
+            continue;
+
+        draw_text_center(gs, story_ending_line(i), 170.0f + (float)(i-1) * 22.0f,
+                         1.6f, (i < 4) ? white : soft);
+    }
+
+    rect(gs, 200.0f, 320.0f, 440.0f, 352.0f, rgbs(20, 28, 24, 0x60));
+    draw_text_center(gs, story_ending_line(7), 332.0f, 1.5f, gold);
 }
 
 /* =========================================
@@ -1060,8 +1906,14 @@ int main(void)
     reset_game();
 
     while(1) {
-        if(game_state == GAME_PLAY)
-            update_player();
+        InputFrame in = read_input();
+
+        if(game_state == GAME_PLAY) {
+            update_player(in);
+
+            story_tick(player_x, player_y, player_on_ground, cur_area,
+                       player_x > area_width() - 60.0f);
+        }
 
         update_camera();
         update_state();
@@ -1069,19 +1921,32 @@ int main(void)
         gsKit_clear(gs, GS_SETREG_RGBAQ(52, 92, 132, 0x80, 0));
 
         draw_sky(gs);
+        draw_stars(gs);
+        draw_moon(gs);
         draw_sun(gs);
         draw_clouds(gs);
         draw_mountains(gs);
         draw_birds(gs);
         draw_hills(gs);
         draw_trees(gs);
+        draw_huts(gs);
         draw_ground(gs);
         draw_river(gs);
         draw_bridge(gs);
+        draw_mist(gs);
+        draw_landmarks(gs);
+        draw_props(gs);
+        draw_villagers(gs);
         draw_flowers(gs);
-        draw_viewpoints(gs);
+        draw_butterflies(gs);
+        draw_leaves(gs);
+        draw_fireflies(gs);
         draw_player(gs);
-        draw_hud(gs);
+
+        if(game_state == GAME_ENDING)
+            draw_ending(gs);
+        else
+            draw_hud(gs);
 
         gsKit_queue_exec(gs);
         gsKit_sync_flip(gs);
