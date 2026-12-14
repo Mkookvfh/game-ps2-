@@ -1,8 +1,8 @@
 EE_BIN = MueangIsara.elf
 
-EE_OBJS = src/scene3d.o
+EE_OBJS = src/scene3d.o src/story.o
 
-EE_INCS += -I$(GSKIT)/include
+EE_INCS += -I$(GSKIT)/include -Isrc
 
 EE_LDFLAGS += -L$(GSKIT)/lib
 
