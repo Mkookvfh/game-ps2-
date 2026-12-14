@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "story.h"
+#include "save.h"
 
 #define SCREEN_W 640.0f
 #define SCREEN_H 448.0f
@@ -313,12 +314,24 @@ static int draw_text_wrap(
 enum {
     GAME_PLAY = 0,
     GAME_WON = 1,     /* caught by the river */
-    GAME_ENDING = 2
+    GAME_ENDING = 2,
+    GAME_TITLE = 3
 };
 
 static int game_state = GAME_PLAY;
 static float state_timer = 0.0f;
 static float hint_timer = 240.0f;
+
+/* Measured play time, counted in frames at 60 a second. */
+static unsigned int play_frames = 0;
+static int autosave_timer = 0;
+
+static int title_choice = 1;
+static int title_has_save = 0;
+static SaveData boot_save;
+static int up_prev = 0;
+static int down_prev = 0;
+static int start_prev = 0;
 
 static float player_x = 90.0f;
 static float player_y = 0.0f;
@@ -1057,7 +1070,7 @@ static void draw_shrine(GSGLOBAL *gs, float wx)
 static void draw_huts(GSGLOBAL *gs)
 {
     static const float hut_x[AREA_COUNT] = {
-        420.0f, 2150.0f, 760.0f, 2200.0f, 520.0f
+        420.0f, 2150.0f, 760.0f, 2200.0f, 520.0f, 600.0f, 900.0f
     };
 
     draw_hut(gs, hut_x[cur_area], 0.9f);
@@ -1070,6 +1083,16 @@ static void draw_huts(GSGLOBAL *gs)
 
     if(cur_area == 4)
         draw_shrine(gs, 1100.0f);
+
+    if(cur_area == 5) {
+        draw_hut(gs, 1600.0f, 0.75f);
+        draw_hut(gs, 2200.0f, 0.6f);
+    }
+
+    if(cur_area == 6) {
+        draw_hut(gs, 1700.0f, 0.7f);
+        draw_shrine(gs, 1120.0f);
+    }
 }
 
 /* =========================================
@@ -1455,6 +1478,9 @@ typedef struct {
     int jump;
     int interact;
     int rest;
+    int up;
+    int down;
+    int save;
 } InputFrame;
 
 static InputFrame read_input(void)
@@ -1466,6 +1492,9 @@ static InputFrame read_input(void)
     in.jump = 0;
     in.interact = 0;
     in.rest = 0;
+    in.up = 0;
+    in.down = 0;
+    in.save = 0;
 
     if(pad_ready && padGetState(0,0) == PAD_STATE_STABLE) {
         if(!analog_requested) {
@@ -1498,6 +1527,15 @@ static InputFrame read_input(void)
 
             if(!(pad.btns & PAD_L1))
                 in.rest = 1;
+
+            if(!(pad.btns & PAD_UP))
+                in.up = 1;
+
+            if(!(pad.btns & PAD_DOWN))
+                in.down = 1;
+
+            if(!(pad.btns & PAD_START))
+                in.save = 1;
         }
     }
 
@@ -1511,6 +1549,9 @@ static InputFrame read_input(void)
 static void reset_game(void)
 {
     story_init();
+
+    play_frames = 0;
+    autosave_timer = 0;
 
     cur_area = 0;
     player_x = 90.0f;
@@ -1542,6 +1583,63 @@ static void enter_area(int area, float spawn_x)
     water_time = 0.0f;
 
     camera_x = clampf(player_x - CAM_OFFSET, 0.0f, area_width() - SCREEN_W);
+}
+
+/* =========================================
+   MEMORY CARD SAVE AND LOAD
+   ========================================= */
+
+static void do_save(void)
+{
+    SaveData data;
+
+    story_save_to(&data);
+
+    data.player_x = player_x;
+    data.player_facing = player_facing > 0 ? 1 : -1;
+    data.play_frames = play_frames;
+    data.walks = 1;
+
+    if(save_write(&data))
+        story_notice_set("SAVED TO MEMORY CARD");
+    else
+        story_notice_set("NO MEMORY CARD IN PORT 1");
+}
+
+static int do_load(void)
+{
+    SaveData data;
+
+    if(!save_read(&data))
+        return 0;
+
+    if(!story_load_from(&data))
+        return 0;
+
+    enter_area(data.area,
+               clampf(data.player_x, 30.0f,
+                      story_area_info(data.area)->width - 30.0f));
+
+    player_facing = data.player_facing < 0 ? -1 : 1;
+    play_frames = data.play_frames;
+    autosave_timer = 0;
+    cross_prev = 1;
+
+    game_state = GAME_PLAY;
+    hint_timer = 120.0f;
+
+    story_notice_set("WALK LOADED FROM CARD");
+
+    printf("[Valley Walk] Loaded from card\n");
+
+    return 1;
+}
+
+static void new_walk(void)
+{
+    reset_game();
+    game_state = GAME_PLAY;
+    story_notice_set("NEW WALK");
 }
 
 static void update_player(InputFrame in)
@@ -1681,6 +1779,41 @@ static void update_state(void)
     if(hint_timer > 0.0f)
         hint_timer -= 1.0f;
 
+    if(game_state == GAME_TITLE) {
+        InputFrame in = read_input();
+
+        if(title_has_save) {
+            if(in.up && !up_prev)
+                title_choice = 0;
+
+            if(in.down && !down_prev)
+                title_choice = 1;
+        }
+        else {
+            title_choice = 1;
+        }
+
+        up_prev = in.up;
+        down_prev = in.down;
+
+        if(in.jump && !cross_prev) {
+            cross_prev = 1;
+
+            if(title_choice == 0 && title_has_save) {
+                if(!do_load())
+                    new_walk();
+            }
+            else {
+                new_walk();
+            }
+        }
+        else if(!in.jump) {
+            cross_prev = 0;
+        }
+
+        return;
+    }
+
     if(game_state == GAME_PLAY) {
         if(story_ending_active()) {
             game_state = GAME_ENDING;
@@ -1713,7 +1846,7 @@ static void update_state(void)
 
         if(in.jump && !cross_prev) {
             cross_prev = 1;
-            reset_game();
+            new_walk();
         }
         else if(!in.jump) {
             cross_prev = 0;
@@ -1749,6 +1882,11 @@ static void draw_hud(GSGLOBAL *gs)
     draw_text(gs, story_area_info(cur_area)->name, 26.0f, 22.0f, 2.0f, white);
     draw_text(gs, story_time_text(), 26.0f, 50.0f, 1.5f, soft);
 
+    unsigned int secs = play_frames / 60u;
+
+    snprintf(buf, sizeof(buf), "PLAY %u:%02u", secs / 60u, secs % 60u);
+    draw_text(gs, buf, 252.0f, 50.0f, 1.5f, dim);
+
     /* Quest panel */
     panel_box(gs, 384.0f, 14.0f, 626.0f, 182.0f);
 
@@ -1781,7 +1919,7 @@ static void draw_hud(GSGLOBAL *gs)
     panel_box(gs, 14.0f, 402.0f, 626.0f, 436.0f);
     draw_text(
         gs,
-        "D-PAD WALK  CROSS JUMP  R1 RUN  CIRCLE TALK  L1 REST",
+        "D-PAD WALK  CROSS JUMP  R1 RUN  CIRCLE TALK  L1 REST  START SAVE",
         26.0f, 412.0f, 1.4f, soft
     );
 
@@ -1828,6 +1966,44 @@ static void draw_hud(GSGLOBAL *gs)
         draw_text_center(gs, "CAUGHT BY THE RIVER", 172.0f, 3.0f, red);
         draw_text_center(gs, "STAY ON THE TRAIL", 216.0f, 2.0f, white);
     }
+}
+
+static void draw_title(GSGLOBAL *gs)
+{
+    const u64 gold = rgbs(250, 220, 130, 0x80);
+    const u64 white = rgbs(248, 248, 244, 0x80);
+    const u64 soft = rgbs(206, 220, 206, 0x80);
+    const u64 dim = rgbs(150, 168, 152, 0x80);
+    char buf[64];
+
+    rect(gs, 0.0f, 0.0f, SCREEN_W, SCREEN_H, rgbs(8, 14, 22, 0x48));
+    panel_box(gs, 80.0f, 84.0f, 560.0f, 380.0f);
+
+    draw_text_center(gs, "MUEANG ISARA", 118.0f, 4.0f, gold);
+    draw_text_center(gs, "VALLEY WALK", 176.0f, 2.0f, white);
+    draw_text_center(gs, "SEVEN VALLEYS - SIXTEEN VILLAGERS - THIRTY TWO TASKS",
+                     210.0f, 1.25f, soft);
+
+    if(title_has_save) {
+        unsigned int secs = boot_save.play_frames / 60u;
+
+        snprintf(buf, sizeof(buf), "CONTINUE  DAY %d  %02d:%02d  PLAY %u:%02u",
+                 boot_save.day, boot_save.minutes / 60,
+                 boot_save.minutes % 60, secs / 60u, secs % 60u);
+
+        draw_text_center(gs, buf, 250.0f, 1.5f,
+                         title_choice == 0 ? gold : dim);
+        draw_text_center(gs, "NEW WALK", 278.0f, 1.5f,
+                         title_choice == 1 ? gold : dim);
+        draw_text_center(gs, "UP AND DOWN TO CHOOSE", 318.0f, 1.2f, dim);
+    }
+    else {
+        draw_text_center(gs, "NEW WALK", 250.0f, 1.5f, gold);
+        draw_text_center(gs, "PROGRESS IS SAVED ON THE MEMORY CARD", 286.0f, 1.2f, soft);
+    }
+
+    draw_text_center(gs, "MEMORY CARD IN PORT 1 - SLOT 1", 344.0f, 1.2f, dim);
+    draw_text_center(gs, "PRESS CROSS", 366.0f, 1.4f, white);
 }
 
 static void draw_ending(GSGLOBAL *gs)
@@ -1903,16 +2079,42 @@ int main(void)
     gsKit_init_screen(gs);
     gsKit_mode_switch(gs, GS_PERSISTENT);
 
+    save_init();
+
+    title_has_save = save_read(&boot_save);
+    title_choice = title_has_save ? 0 : 1;
+
     reset_game();
+    game_state = GAME_TITLE;
 
     while(1) {
         InputFrame in = read_input();
+
+        /* START: save now */
+        if(in.save && !start_prev) {
+            start_prev = 1;
+
+            if(game_state == GAME_PLAY)
+                do_save();
+        }
+        else if(!in.save) {
+            start_prev = 0;
+        }
 
         if(game_state == GAME_PLAY) {
             update_player(in);
 
             story_tick(player_x, player_y, player_on_ground, cur_area,
                        player_x > area_width() - 60.0f);
+
+            play_frames++;
+            autosave_timer++;
+
+            /* Autosave after a quest, a new day, or every 60 seconds */
+            if(story_take_save_flag() || autosave_timer >= 3600) {
+                autosave_timer = 0;
+                do_save();
+            }
         }
 
         update_camera();
@@ -1920,33 +2122,43 @@ int main(void)
 
         gsKit_clear(gs, GS_SETREG_RGBAQ(52, 92, 132, 0x80, 0));
 
-        draw_sky(gs);
-        draw_stars(gs);
-        draw_moon(gs);
-        draw_sun(gs);
-        draw_clouds(gs);
-        draw_mountains(gs);
-        draw_birds(gs);
-        draw_hills(gs);
-        draw_trees(gs);
-        draw_huts(gs);
-        draw_ground(gs);
-        draw_river(gs);
-        draw_bridge(gs);
-        draw_mist(gs);
-        draw_landmarks(gs);
-        draw_props(gs);
-        draw_villagers(gs);
-        draw_flowers(gs);
-        draw_butterflies(gs);
-        draw_leaves(gs);
-        draw_fireflies(gs);
-        draw_player(gs);
+        if(game_state == GAME_TITLE) {
+            draw_sky(gs);
+            draw_mountains(gs);
+            draw_hills(gs);
+            draw_trees(gs);
+            draw_ground(gs);
+            draw_title(gs);
+        }
+        else {
+            draw_sky(gs);
+            draw_stars(gs);
+            draw_moon(gs);
+            draw_sun(gs);
+            draw_clouds(gs);
+            draw_mountains(gs);
+            draw_birds(gs);
+            draw_hills(gs);
+            draw_trees(gs);
+            draw_huts(gs);
+            draw_ground(gs);
+            draw_river(gs);
+            draw_bridge(gs);
+            draw_mist(gs);
+            draw_landmarks(gs);
+            draw_props(gs);
+            draw_villagers(gs);
+            draw_flowers(gs);
+            draw_butterflies(gs);
+            draw_leaves(gs);
+            draw_fireflies(gs);
+            draw_player(gs);
 
-        if(game_state == GAME_ENDING)
-            draw_ending(gs);
-        else
-            draw_hud(gs);
+            if(game_state == GAME_ENDING)
+                draw_ending(gs);
+            else
+                draw_hud(gs);
+        }
 
         gsKit_queue_exec(gs);
         gsKit_sync_flip(gs);

@@ -5,6 +5,7 @@
    ========================================= */
 
 #include "story.h"
+#include "save.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -18,7 +19,9 @@ static const AreaInfo areas[AREA_COUNT] = {
     {"BAMBOO GROVE",   3200.0f, 0, 1, 3},
     {"RIVER CROSSING", 2900.0f, 1, 2, 6},
     {"MIST RIDGE",     2400.0f, 0, 3, 10},
-    {"SUNSET SHRINE",  2000.0f, 0, 4, 13}
+    {"SUNSET SHRINE",  2000.0f, 0, 4, 13},
+    {"PINE HOLLOW",    2600.0f, 0, 0, 17},
+    {"CLOUD POOL",     2200.0f, 0, 3, 24}
 };
 
 static const float landmark_x[AREA_COUNT][AREA_VIEWS] = {
@@ -26,7 +29,9 @@ static const float landmark_x[AREA_COUNT][AREA_VIEWS] = {
     { 520.0f, 1700.0f, 2760.0f },
     { 600.0f, 1500.0f, 2500.0f },
     { 420.0f, 1300.0f, 2180.0f },
-    { 340.0f, 1100.0f, 1820.0f }
+    { 340.0f, 1100.0f, 1820.0f },
+    { 480.0f, 1340.0f, 2260.0f },
+    { 420.0f, 1120.0f, 1900.0f }
 };
 
 static int landmark_done[AREA_COUNT][AREA_VIEWS];
@@ -147,7 +152,39 @@ static const Villager villagers[VILLAGER_COUNT] = {
       "LISTEN BEFORE YOU SPEAK."},
      {{9, 13, 4, 900.0f,  "PRACTISING THE DRUM"},
       {16, 20, 4, 1500.0f, "PLAYING AT THE TERRACE"},
-      {20, 22, 4, 900.0f,  "CARRYING THE DRUM HOME"}}}
+      {20, 22, 4, 900.0f,  "CARRYING THE DRUM HOME"}}},
+
+    {"SIW", 12,
+     {"PINE NEEDLES SOFTEN THE PATH.",
+      "I RAKED THIS HOLLOW FOR TEN YEARS.",
+      "SMELL THAT? RESIN AND RAIN."},
+     {{7, 12, 5, 600.0f,  "RAKING THE PINE PATH"},
+      {12, 17, 5, 1600.0f, "CARRYING NEEDLES HOME"},
+      {17, 21, 5, 600.0f,  "SITTING BY HER DOOR"}}},
+
+    {"PHON", 13,
+     {"THE HOLLOW IS QUIET AT NIGHT.",
+      "OWLS ANSWER IF YOU WHISTLE LOW.",
+      "TAKE THE NEEDLE PATH. IT IS SOFT."},
+     {{6, 10, 5, 2200.0f, "WALKING THE HOLLOW EDGE"},
+      {18, 23, 5, 1340.0f, "LISTENING FOR OWLS"},
+      {10, 14, 5, 1340.0f, "MENDING FENCES"}}},
+
+    {"MALI", 14,
+     {"THE POOL HOLDS THE WHOLE SKY.",
+      "CLOUD WATER IS COLD AND SWEET.",
+      "FILL YOUR CUP BEFORE SUNSET."},
+     {{8, 13, 6, 900.0f,  "FILLING WATER JARS"},
+      {13, 18, 6, 1700.0f, "WASHING CLOTH AT THE POOL"},
+      {18, 21, 6, 900.0f,  "WALKING THE JARS HOME"}}},
+
+    {"CHIT", 15,
+     {"I COUNT THE STARS FROM THE POOL.",
+      "FORTY ONE LAST NIGHT. I CHECKED TWICE.",
+      "STAY UNTIL THE MOON IS HIGH."},
+     {{9, 15, 6, 420.0f,  "READING BY THE POOL"},
+      {21, 24, 6, 1900.0f, "COUNTING STARS"},
+      {15, 19, 6, 1120.0f, "TEACHING THE CHILDREN"}}}
 };
 
 /* =========================================
@@ -225,6 +262,33 @@ static void init_props(void)
 
         prop_count[4] = 7;
         for(i=0; i<7; i++) props[4][i] = list[i];
+    }
+
+    /* PINE HOLLOW */
+    {
+        PropPose list[] = {
+            {PROP_HERB, 520.0f, 0}, {PROP_HERB, 1100.0f, 0},
+            {PROP_HERB, 1740.0f, 0}, {PROP_HERB, 2400.0f, 0},
+            {PROP_LAMP, 700.0f, 0}, {PROP_LAMP, 2100.0f, 0},
+            {PROP_FLOWER, 1450.0f, 0}, {PROP_FLOWER, 2560.0f, 0}
+        };
+
+        prop_count[5] = 8;
+        for(i=0; i<8; i++) props[5][i] = list[i];
+    }
+
+    /* CLOUD POOL */
+    {
+        PropPose list[] = {
+            {PROP_FLOWER, 460.0f, 0}, {PROP_FLOWER, 880.0f, 0},
+            {PROP_FLOWER, 1300.0f, 0}, {PROP_FLOWER, 1720.0f, 0},
+            {PROP_FLOWER, 2060.0f, 0}, {PROP_LAMP, 340.0f, 0},
+            {PROP_LAMP, 1300.0f, 0}, {PROP_LAMP, 1900.0f, 0},
+            {PROP_HERB, 1000.0f, 0}
+        };
+
+        prop_count[6] = 9;
+        for(i=0; i<9; i++) props[6][i] = list[i];
     }
 }
 
@@ -313,9 +377,65 @@ static const Mission missions[MISSION_COUNT] = {
      "THREE SHRINE GATES",
      "TOUCH THE THREE GATES ON THE TERRACE"},
 
-    {M_TALK, 0, 0, 1, 0, 5, 9,
+    {M_TALK, 0, 0, 1, 0, 6, 10,
      "SUNRISE WORD WITH YAI",
-     "GO BACK TO THE MEADOW AND MEET YAI AT DAWN"}
+     "GO BACK TO THE MEADOW AND MEET YAI AT DAWN"},
+
+    {M_TALK, 1, 0, 1, 2, 12, 17,
+     "POSTMAN NOK ON THE FAR TRAIL",
+     "NOK CARRIES POST ON THE FAR GROVE TRAIL, 12 TO 17"},
+
+    {M_VISIT, 3, 0, 3, -1, 0, 24,
+     "THE THREE RIDGE GATES AGAIN",
+     "WALK THE RIDGE ONCE MORE AND TOUCH ITS GATES"},
+
+    {M_COLLECT, 0, PROP_FLOWER, 2, -1, 0, 24,
+     "TWO MEADOW FLOWERS",
+     "PIM WANTS TWO FLOWERS FROM THE MEADOW"},
+
+    {M_ARRIVE, 5, 0, 1, -1, 0, 24,
+     "THE PINE HOLLOW TRAIL",
+     "THE NEEDLE PATH LEAVES FROM BEHIND THE SHRINE"},
+
+    {M_TALK, 3, 0, 1, 4, 9, 15,
+     "KHAM WITH THE SHEEP",
+     "KHAM WALKS THE SHEEP FROM 09 TO 15"},
+
+    {M_GATHER, 5, 0, 5, -1, 0, 24,
+     "FIVE GIFTS FROM THE HOLLOW",
+     "PICK ANY FIVE HERBS, LAMPS OR FLOWERS IN THE HOLLOW"},
+
+    {M_NIGHT, 1, 0, 1, -1, 20, 23,
+     "BAMBOO AFTER DARK",
+     "STAND IN THE GROVE BETWEEN 20 AND 23. LISTEN"},
+
+    {M_TALK, 1, 0, 1, 9, 9, 14,
+     "DEE IN THE HERB ROWS",
+     "DEE PICKS HERBS IN THE GROVE FROM 09 TO 14"},
+
+    {M_COLLECT, 5, PROP_LAMP, 2, -1, 0, 24,
+     "TWO HOLLOW LAMPS",
+     "LIGHT THE TWO PINE LAMPS FOR SIW"},
+
+    {M_ARRIVE, 6, 0, 1, -1, 0, 24,
+     "CLIMB TO THE CLOUD POOL",
+     "THE POOL TRAIL RISES PAST THE HOLLOW"},
+
+    {M_TALK, 4, 0, 1, 11, 16, 20,
+     "RIW AT THE TERRACE",
+     "RIW PLAYS THE DRUM FROM 16 TO 20"},
+
+    {M_NIGHT, 4, 0, 1, -1, 21, 24,
+     "LAMPS, DRUM AND STARS",
+     "STAY AT THE SHRINE AFTER 21 AND WATCH THE SKY"},
+
+    {M_GATHER, 6, 0, 4, -1, 0, 24,
+     "FOUR THINGS FROM THE POOL",
+     "GATHER ANY FOUR OBJECTS AROUND THE CLOUD POOL"},
+
+    {M_TALK, 4, 0, 1, 5, 6, 11,
+     "ONE MORE WORD WITH MAE",
+     "MEET MAE AT THE GATE IN THE MORNING, 06 TO 11"}
 };
 
 /* =========================================
@@ -345,15 +465,16 @@ static int notice_timer = 0;
 static int ending = 0;
 static int ending_page = 0;
 static int seen_ending = 0;
+static int save_wanted = 0;
 
 static const char *ending_lines[8] = {
-    "THE VALLEY WAKES",
-    "YOU WALKED THE MEADOW, THE BAMBOO,",
-    "THE RIVER, THE MIST RIDGE AND THE SHRINE.",
-    "TWELVE VILLAGERS KNOW YOUR NAME NOW.",
+    "THE SEVEN VALLEYS WAKE",
+    "YOU WALKED THE MEADOW, THE BAMBOO, THE RIVER,",
+    "THE RIDGE, THE SHRINE, THE HOLLOW AND THE POOL.",
+    "SIXTEEN VILLAGERS KNOW YOUR NAME NOW.",
     "THE TRAIL IS OPEN BEHIND YOU AND AHEAD.",
     "THANK YOU FOR WALKING WITH US.",
-    "",
+    "YOUR WALK IS SAVED ON THE MEMORY CARD.",
     "PRESS CROSS TO WALK AGAIN"
 };
 
@@ -379,6 +500,10 @@ static void add_minutes(int value)
     while(cur_minutes >= 24 * 60) {
         cur_minutes -= 24 * 60;
         cur_day++;
+
+        /* A new day: herbs, lamps and flowers grow back. */
+        init_props();
+        save_wanted = 1;
     }
 
     while(cur_minutes < 0) {
@@ -396,6 +521,7 @@ static void complete_mission(void)
         return;
 
     mission_done[active_mission] = 1;
+    save_wanted = 1;
 
     snprintf(notice_buf, sizeof(notice_buf), "QUEST DONE: %s",
              missions[active_mission].title);
@@ -437,6 +563,8 @@ void story_init(void)
     notice_timer = 0;
     ending = 0;
     ending_page = 0;
+    seen_ending = 0;
+    save_wanted = 0;
 
     last_px = 0.0f;
     last_py = 0.0f;
@@ -661,7 +789,7 @@ int story_quest_progress(void)
         return bits;
     }
 
-    if(m->type == M_COLLECT)
+    if(m->type == M_COLLECT || m->type == M_GATHER)
         return collect_hits[active_mission];
 
     return 0;
@@ -702,6 +830,21 @@ int story_notice_active(void)
     return notice_timer > 0;
 }
 
+void story_notice_set(const char *text)
+{
+    set_notice(text);
+}
+
+int story_take_save_flag(void)
+{
+    if(!save_wanted)
+        return 0;
+
+    save_wanted = 0;
+
+    return 1;
+}
+
 int story_interact(void)
 {
     const Mission *m = NULL;
@@ -709,7 +852,35 @@ int story_interact(void)
     if(story_done_count() < MISSION_COUNT)
         m = &missions[active_mission];
 
-    /* 1. Villager close by */
+    /* 1. A prop this task asks for wins over talk */
+    int area = cur_area;
+
+    for(int i=0; i<prop_count[area]; i++) {
+        PropPose *p = &props[area][i];
+
+        if(p->taken || fabsf(p->x - last_px) > 34.0f)
+            continue;
+
+        int wanted = (m != NULL && m->area == area) &&
+                     ((m->type == M_COLLECT && m->target == p->kind) ||
+                      m->type == M_GATHER);
+
+        if(!wanted)
+            continue;
+
+        p->taken = 1;
+        collect_hits[active_mission]++;
+
+        set_notice("PICKED UP");
+        dialog_timer = 0;
+
+        if(collect_hits[active_mission] >= m->count)
+            complete_mission();
+
+        return 1;
+    }
+
+    /* 2. Villager close by */
     for(int i=0; i<VILLAGER_COUNT; i++) {
         VillagerPose pose;
 
@@ -737,34 +908,18 @@ int story_interact(void)
         return 1;
     }
 
-    /* 2. Prop close by */
-    int area = cur_area;
-
+    /* 3. A prop this task does not need */
     for(int i=0; i<prop_count[area]; i++) {
         PropPose *p = &props[area][i];
 
         if(p->taken || fabsf(p->x - last_px) > 34.0f)
             continue;
 
-        if(m == NULL || m->type != M_COLLECT ||
-           m->area != area || m->target != p->kind) {
-            set_notice("NOT NEEDED FOR THIS TASK");
-            return 1;
-        }
-
-        p->taken = 1;
-        collect_hits[active_mission]++;
-
-        set_notice("PICKED UP");
-        dialog_timer = 0;
-
-        if(collect_hits[active_mission] >= m->count)
-            complete_mission();
-
+        set_notice("NOT NEEDED FOR THIS TASK");
         return 1;
     }
 
-    /* 3. Landmark: info only */
+    /* 4. Landmark: info only */
     for(int i=0; i<AREA_VIEWS; i++) {
         if(fabsf(landmark_x[area][i] - last_px) > 40.0f)
             continue;
@@ -867,6 +1022,21 @@ void story_tick(float px, float py, int on_ground, int area, int near_gate)
         return;
     }
 
+    if(m->type == M_NIGHT) {
+        if(cur_area == m->area && on_ground &&
+           hour_now() >= m->from && hour_now() < m->to)
+            complete_mission();
+
+        return;
+    }
+
+    if(m->type == M_GATHER) {
+        if(cur_area == m->area && collect_hits[active_mission] >= m->count)
+            complete_mission();
+
+        return;
+    }
+
     if(m->type == M_VISIT) {
         if(cur_area != m->area)
             return;
@@ -892,4 +1062,92 @@ void story_tick(float px, float py, int on_ground, int area, int near_gate)
     (void)near_gate;
     (void)last_ground;
     (void)last_py;
+}
+
+/* =========================================
+   SAVE SNAPSHOT
+   ========================================= */
+
+void story_save_to(SaveData *data)
+{
+    if(data == NULL)
+        return;
+
+    memset(data, 0, sizeof(*data));
+
+    data->area = cur_area;
+    data->minutes = cur_minutes;
+    data->day = cur_day;
+    data->active_mission = active_mission;
+    data->seen_ending = seen_ending;
+
+    memcpy(data->done, mission_done, sizeof(mission_done));
+    memcpy(data->visit, visit_mask, sizeof(visit_mask));
+    memcpy(data->collect, collect_hits, sizeof(collect_hits));
+    memcpy(data->landmark, landmark_done, sizeof(landmark_done));
+
+    for(int a=0; a<AREA_COUNT; a++) {
+        for(int i=0; i<prop_count[a] && i<PROP_MAX; i++)
+            data->prop_taken[a][i] = props[a][i].taken ? 1 : 0;
+    }
+}
+
+int story_load_from(const SaveData *data)
+{
+    if(data == NULL)
+        return 0;
+
+    if(data->area < 0 || data->area >= AREA_COUNT)
+        return 0;
+
+    if(data->active_mission < 0 || data->active_mission >= MISSION_COUNT)
+        return 0;
+
+    if(data->day < 1)
+        return 0;
+
+    if(data->minutes < 0 || data->minutes >= 24 * 60)
+        return 0;
+
+    init_props();
+
+    cur_area = data->area;
+    cur_minutes = data->minutes;
+    cur_day = data->day;
+    time_acc = 0.0f;
+
+    active_mission = data->active_mission;
+    seen_ending = data->seen_ending;
+    ending = 0;
+    ending_page = 0;
+    save_wanted = 0;
+    dialog_timer = 0;
+    notice_timer = 0;
+
+    memcpy(mission_done, data->done, sizeof(mission_done));
+    memcpy(visit_mask, data->visit, sizeof(visit_mask));
+    memcpy(collect_hits, data->collect, sizeof(collect_hits));
+    memcpy(landmark_done, data->landmark, sizeof(landmark_done));
+
+    for(int i=0; i<MISSION_COUNT; i++) {
+        mission_done[i] = mission_done[i] ? 1 : 0;
+        visit_mask[i] = visit_mask[i] & 7;
+
+        if(collect_hits[i] < 0 || collect_hits[i] > missions[i].count)
+            collect_hits[i] = 0;
+    }
+
+    for(int a=0; a<AREA_COUNT; a++) {
+        for(int v=0; v<AREA_VIEWS; v++)
+            landmark_done[a][v] = landmark_done[a][v] ? 1 : 0;
+
+        for(int i=0; i<prop_count[a] && i<PROP_MAX; i++)
+            props[a][i].taken = data->prop_taken[a][i] ? 1 : 0;
+    }
+
+    last_px = 0.0f;
+    last_py = 0.0f;
+    last_ground = 1;
+
+    return 1;
 }

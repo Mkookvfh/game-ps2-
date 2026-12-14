@@ -7,11 +7,11 @@
 #ifndef STORY_H
 #define STORY_H
 
-#define AREA_COUNT    5
-#define AREA_VIEWS    3
-#define VILLAGER_COUNT 12
-#define MISSION_COUNT 18
-#define PROP_MAX      8
+#define AREA_COUNT     7
+#define AREA_VIEWS     3
+#define VILLAGER_COUNT 16
+#define MISSION_COUNT  32
+#define PROP_MAX       10
 
 /* Prop kinds */
 enum {
@@ -25,7 +25,9 @@ enum {
     M_VISIT = 0,   /* touch the area landmarks */
     M_TALK = 1,    /* talk to a villager inside a hour window */
     M_COLLECT = 2, /* pick up props of one kind in one area */
-    M_ARRIVE = 3   /* reach an area */
+    M_ARRIVE = 3,  /* reach an area */
+    M_NIGHT = 4,   /* stand in an area inside a hour window */
+    M_GATHER = 5   /* pick up any props in one area */
 };
 
 typedef struct {
@@ -86,9 +88,14 @@ void story_dialog_clear(void);
 
 const char *story_notice(void);
 int story_notice_active(void);
+void story_notice_set(const char *text);
+
+/* Set when progress changed and should reach the memory card. */
+int story_take_save_flag(void);
 
 int story_ending_active(void);
 const char *story_ending_line(int line);
+void story_ending_clear(void);
 
 int story_respawn(float *px, float *py, int *area);
 

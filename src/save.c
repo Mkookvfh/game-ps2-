@@ -1,0 +1,299 @@
+/* =========================================
+   MUEANG ISARA - MEMORY CARD SAVE
+   Writes BESLES-00001MUEANG/save.dat and a
+   matching icon.sys on the card in slot 1
+   of memory card port 0 (mc0:).
+
+   Build with -DSAVE_HOST_TEST to use a plain
+   file instead, so the format can be tested
+   on a PC.
+   ========================================= */
+
+#include "save.h"
+#include <string.h>
+#include <stdio.h>
+
+/* =========================================
+   CHECKSUM (FNV-1a over every byte but check)
+   ========================================= */
+
+unsigned int save_checksum(const SaveData *data)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    unsigned int sum = 2166136261u;
+    int size = (int)sizeof(SaveData) - (int)sizeof(unsigned int);
+
+    for(int i=0; i<size; i++) {
+        sum ^= (unsigned int)p[i];
+        sum *= 16777619u;
+    }
+
+    return sum;
+}
+
+/* =========================================
+   HOST BUILD: ONE PLAIN FILE
+   ========================================= */
+
+#ifdef SAVE_HOST_TEST
+
+#define HOST_FILE "save.dat"
+
+int save_init(void)
+{
+    return 1;
+}
+
+int save_present(void)
+{
+    SaveData tmp;
+
+    return save_read(&tmp);
+}
+
+int save_write(const SaveData *data)
+{
+    SaveData tmp = *data;
+    FILE *f;
+
+    tmp.magic = SAVE_MAGIC;
+    tmp.version = SAVE_VERSION;
+    tmp.bytes = (unsigned int)sizeof(SaveData);
+    tmp.check = save_checksum(&tmp);
+
+    f = fopen(HOST_FILE, "wb");
+
+    if(f == NULL)
+        return 0;
+
+    int ok = (fwrite(&tmp, sizeof(tmp), 1, f) == 1);
+
+    fclose(f);
+
+    return ok;
+}
+
+int save_read(SaveData *data)
+{
+    SaveData tmp;
+    FILE *f = fopen(HOST_FILE, "rb");
+
+    if(f == NULL)
+        return 0;
+
+    int got = (fread(&tmp, sizeof(tmp), 1, f) == 1);
+
+    fclose(f);
+
+    if(!got)
+        return 0;
+
+    if(tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
+       tmp.bytes != (unsigned int)sizeof(SaveData))
+        return 0;
+
+    if(save_checksum(&tmp) != tmp.check)
+        return 0;
+
+    *data = tmp;
+
+    return 1;
+}
+
+/* =========================================
+   PS2 BUILD: MEMORY CARD THROUGH libmc
+   ========================================= */
+
+#else
+
+#include <libmc.h>
+#include <kernel.h>
+#include <sifrpc.h>
+#include <loadfile.h>
+#include <fcntl.h>
+
+#define SAVE_PATH SAVE_SLOT_FOLDER "/" SAVE_FILE_NAME
+#define ICON_PATH SAVE_SLOT_FOLDER "/icon.sys"
+
+static int mc_state = -1;   /* -1 unknown, 0 no card, 1 ready */
+
+static void load_mc_modules(void)
+{
+    SifLoadModule("rom0:XSIO2MAN", 0, NULL);
+    SifLoadModule("rom0:XMCMAN", 0, NULL);
+    SifLoadModule("rom0:XMCSERV", 0, NULL);
+}
+
+int save_init(void)
+{
+    int type = 0;
+    int free_blocks = 0;
+    int format = 0;
+    int ret = 0;
+
+    if(mc_state >= 0)
+        return mc_state;
+
+    load_mc_modules();
+
+    if(mcInit(MC_TYPE_XMC) < 0) {
+        if(mcInit(MC_TYPE_MC) < 0) {
+            mc_state = 0;
+            return 0;
+        }
+    }
+
+    mcGetInfo(0, 0, &type, &free_blocks, &format);
+    mcSync(0, NULL, &ret);
+
+    /* 0 = same card, -1 = formatted card. Lower = no card. */
+    mc_state = (ret >= -1) ? 1 : 0;
+
+    return mc_state;
+}
+
+static int write_icon(void)
+{
+    mcIcon icon;
+    int fd;
+    static const char *title = "Mueang Isara\nValley Walk";
+    unsigned char *raw = (unsigned char *)icon.title;
+    int i;
+
+    memset(&icon, 0, sizeof(icon));
+    memcpy(icon.head, "PS2D", 4);
+
+    icon.type = MCICON_TYPE_SAVED_DATA;
+    icon.nlOffset = 16;
+    icon.trans = 0x60;
+
+    for(i=0; title[i] != '\0' && i<67; i++)
+        raw[i] = (unsigned char)title[i];
+
+    /* Gentle green light, like the meadow at dawn. */
+    icon.bgCol[0][0] = 40;  icon.bgCol[0][1] = 72;  icon.bgCol[0][2] = 52;
+    icon.bgCol[1][0] = 210; icon.bgCol[1][1] = 228; icon.bgCol[1][2] = 196;
+    icon.bgCol[2][0] = 210; icon.bgCol[2][1] = 228; icon.bgCol[2][2] = 196;
+    icon.bgCol[3][0] = 40;  icon.bgCol[3][1] = 72;  icon.bgCol[3][2] = 52;
+
+    icon.lightDir[0][0] = 0.5f; icon.lightDir[0][1] = 0.5f; icon.lightDir[0][2] = 0.5f;
+    icon.lightDir[1][0] = 0.0f; icon.lightDir[1][1] = -0.4f; icon.lightDir[1][2] = -0.1f;
+    icon.lightDir[2][0] = -0.5f; icon.lightDir[2][1] = -0.5f; icon.lightDir[2][2] = 0.5f;
+
+    icon.lightCol[0][0] = 0.3f; icon.lightCol[0][1] = 0.3f; icon.lightCol[0][2] = 0.3f;
+    icon.lightCol[1][0] = 0.4f; icon.lightCol[1][1] = 0.4f; icon.lightCol[1][2] = 0.4f;
+    icon.lightCol[2][0] = 0.5f; icon.lightCol[2][1] = 0.5f; icon.lightCol[2][2] = 0.5f;
+
+    icon.lightAmbient[0] = 0.5f;
+    icon.lightAmbient[1] = 0.5f;
+    icon.lightAmbient[2] = 0.5f;
+
+    /* No 3D icon file: the browser draws its own. */
+    icon.view[0] = '\0';
+    icon.copy[0] = '\0';
+    icon.del[0] = '\0';
+
+    fd = mcOpen(0, 0, ICON_PATH, O_WRONLY | O_CREAT);
+
+    if(fd < 0)
+        return 0;
+
+    int wrote = mcWrite(fd, &icon, sizeof(icon));
+
+    mcClose(fd);
+
+    return wrote == (int)sizeof(icon);
+}
+
+int save_present(void)
+{
+    int fd;
+    SaveData tmp;
+
+    if(!save_init())
+        return 0;
+
+    fd = mcOpen(0, 0, SAVE_PATH, O_RDONLY);
+
+    if(fd < 0)
+        return 0;
+
+    int got = mcRead(fd, &tmp, sizeof(tmp));
+
+    mcClose(fd);
+
+    if(got != (int)sizeof(tmp))
+        return 0;
+
+    if(tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
+       tmp.bytes != (unsigned int)sizeof(SaveData))
+        return 0;
+
+    return save_checksum(&tmp) == tmp.check;
+}
+
+int save_write(const SaveData *data)
+{
+    SaveData tmp = *data;
+    int fd;
+
+    if(!save_init())
+        return 0;
+
+    tmp.magic = SAVE_MAGIC;
+    tmp.version = SAVE_VERSION;
+    tmp.bytes = (unsigned int)sizeof(SaveData);
+    tmp.check = save_checksum(&tmp);
+
+    fd = mcOpen(0, 0, SAVE_PATH, O_WRONLY | O_CREAT);
+
+    if(fd < 0)
+        return 0;
+
+    mcSeek(fd, 0, SEEK_SET);
+
+    int wrote = mcWrite(fd, &tmp, sizeof(tmp));
+
+    mcClose(fd);
+
+    if(wrote != (int)sizeof(tmp))
+        return 0;
+
+    write_icon();
+
+    return 1;
+}
+
+int save_read(SaveData *data)
+{
+    SaveData tmp;
+    int fd;
+
+    if(!save_init())
+        return 0;
+
+    fd = mcOpen(0, 0, SAVE_PATH, O_RDONLY);
+
+    if(fd < 0)
+        return 0;
+
+    int got = mcRead(fd, &tmp, sizeof(tmp));
+
+    mcClose(fd);
+
+    if(got != (int)sizeof(tmp))
+        return 0;
+
+    if(tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
+       tmp.bytes != (unsigned int)sizeof(SaveData))
+        return 0;
+
+    if(save_checksum(&tmp) != tmp.check)
+        return 0;
+
+    *data = tmp;
+
+    return 1;
+}
+
+#endif

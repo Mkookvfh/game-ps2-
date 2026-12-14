@@ -8,27 +8,53 @@ This is a fan‑made project for personal development and testing only. **Not fo
 
 ## 🎮 What the game is
 
-**Valley Walk** is a slow 2D side‑view exploration game. There are no enemies and no fighting. You walk, jump, talk to villagers and finish tasks in five valleys:
+**Valley Walk** is a slow 2D side‑view exploration game. There are no enemies and no fighting. You walk, jump, talk to villagers and finish tasks in seven valleys:
 
 1. **Meadow Gate** — flower fields, two houses, Grandma Yai.
 2. **Bamboo Grove** — tall bamboo, falling leaves, cutters and herbalists.
 3. **River Crossing** — the broken wooden bridge, lamps and the fisher Som.
 4. **Mist Ridge** — morning mist, sheep, weavers, shepherd Kham at dawn.
 5. **Sunset Shrine** — the old shrine hall, keeper Mae and the drum terrace.
+6. **Pine Hollow** — soft needle paths, owl watchers and lamp posts.
+7. **Cloud Pool** — the high pool, star counters and the last quiet water.
 
 Each valley has its own ground, colours and trail. Walk off the right side of a valley to reach the next one. A new valley stays locked until you finish enough tasks.
 
+## 💾 Save to the memory card
+
+Progress is saved on the PlayStation 2 memory card in **port 1, slot 1**. The game writes one small save folder, `BESLES-00001MUEANG`, with `save.dat` and `icon.sys` inside.
+
+The save holds everything that matters:
+
+- the valley you stand in and your place on the trail,
+- the day, the hour and the minutes,
+- the task you are on and every task you finished,
+- the gates you touched and the herbs, lamps and flowers you took,
+- your measured play time.
+
+When it saves:
+
+- **after every finished task**,
+- **at the start of a new day**,
+- **every 60 seconds of walking**,
+- **when you press START**.
+
+At start the game reads the card and shows a small title screen. Choose **CONTINUE** to go back to your saved walk (the screen shows the saved day and play time), or **NEW WALK** to begin again. Up and down move the choice, Cross confirms. If the card is empty or missing, the game goes straight to a new walk and saves nothing until a card answers.
+
+A save from another version does not load: the file has a checksum and a version number, and a broken or old file is refused without touching your walk.
+
 ## 👥 Villagers and their own schedule
 
-Twelve villagers live in the valleys. Each one has three time slots of his or her own day. They move to a different place and do a different thing as the hours pass:
+Sixteen villagers live in the valleys. Each one has three time slots of his or her own day. They move to a different place and do a different thing as the hours pass:
 
 - YAI — house in the morning, flower field at noon, well in the afternoon.
-- LHIN — cuts bamboo in the morning, stacks poles at noon, sits by the hut in the evening.
+- LHIN — cuts bamboo, stacks poles, sits by the hut.
 - NOK — carries post, walks the far trail, rests by the poles.
-- SOM — checks nets early, fishes from 14:00, cooks dinner.
+- SOM — checks nets, fishes from 14:00, cooks dinner.
 - KHAM — watches the sunrise from the ridge top, walks the sheep, leads them home.
 - MAE — sweeps the gate, keeps the hall, lights the lamps at dusk.
 - BAN, PIM, TON, DEE, FAH and RIW each have their own three slots.
+- SIW, PHON, MALI and CHIT live in the pine hollow and by the cloud pool.
 
 If you come at the wrong hour, nobody is there. Press **L1** to rest on the spot and let the hours pass. The name and the current activity of a villager show above them when you come close.
 
@@ -39,20 +65,34 @@ If you come at the wrong hour, nobody is there. Press **L1** to rest on the spot
 - Cross: jump
 - Circle: talk, pick up a herb, light a lamp, read a gate
 - L1: rest and pass the time
+- START: save now
 
 ## 🎯 Tasks, on‑screen text and ending
 
 The game shows your task at all times:
 
-- Top left: the valley name, the day and the clock.
-- Top right: `TASK n OF 18`, the valley of the task, the task name and a hint, plus progress dots.
+- Top left: the valley name, the day, the clock and your measured play time.
+- Top right: `TASK n OF 32`, the valley of the task, the task name and a hint, plus progress dots.
 - Bottom: the controls.
-- Gold box: `QUEST DONE` when a task is finished.
+- Gold box: `QUEST DONE` when a task is finished, or `SAVED TO MEMORY CARD`.
 - Red frame: `CAUGHT BY THE RIVER` when you stand in the river too long.
 - Snow‑white box: villagers speak here when you press Circle.
 - `TRAIL LOCKED. FINISH THE TASK` at the end of a valley that is not open yet.
 
-There are 18 tasks in a fixed chain: touch three gates, talk to a villager at the right hour, pick up herbs, flowers or lamps, and reach the next valley. The last task sends you back to the meadow for a word with Yai at dawn. That plays the ending screen, `THE VALLEY WAKES`. Press Cross to walk again.
+There are 32 tasks in a fixed chain, in six kinds: touch three gates, talk to a villager at the right hour, pick up herbs, flowers or lamps, gather any objects in a valley, stand in a valley after dark, and reach the next valley. Herbs, lamps and flowers grow back at the start of every day, so a task can always be finished.
+
+The last task sends you back to the shrine for a morning word with Mae. That plays the ending screen, `THE SEVEN VALLEYS WAKE`. Press Cross to walk again.
+
+## ⏱️ Measured play time
+
+`tests/story_check.c` walks the whole task chain on a PC at run speed, waits for the hours with L1, and counts the frames at 60 frames a second:
+
+```
+frames: 301606  ->  83:46 measured
+waiting for hours: 37:47  walking and talking: 45:59
+```
+
+So the fastest possible walk through the 32 tasks takes about **1 hour 24 minutes**. 46 minutes of that is walking and talking, 38 minutes is waiting for villagers to reach their hour. A player who reads the text, looks around and takes the long route needs about two to three times that, so about **2 to 4 hours**. This is not the 20 to 30 hours of a large game: the chain is long for a homebrew walk, not long for a big title.
 
 ## 🛠️ Build
 
@@ -68,12 +108,23 @@ cd game-ps2-
 make
 ```
 
-`make` needs the PS2DEV SDK and gsKit (`$PS2SDK`, `$GSKIT`). The build makes `MueangIsara.elf`. Run it on a PS2 or in PCSX2.
+`make` needs the PS2DEV SDK and gsKit (`$PS2SDK`, `$GSKIT`). The build links `libmc` for the memory card and makes `MueangIsara.elf`. Run it on a PS2 or in PCSX2.
+
+### Host check for the story and the save format
+
+```bash
+gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc tests/story_check.c src/save.c -lm -o /tmp/story_check
+cd /tmp && ./story_check
+```
+
+The check validates every task, walks the full chain and round-trips the save struct. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
 
 ## 📁 Layout
 
-- `src/scene3d.c` — the engine: sky and light by the hour, five valley palettes, terrain, river, bridge, shrine, plants, villagers, player, bitmap font and HUD.
-- `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 18 tasks and the ending text.
+- `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, villagers, player, bitmap font, title screen and HUD.
+- `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 32 tasks and the ending text.
+- `src/save.c`, `src/save.h` — the save struct that both sides use, the checksum and the memory card file.
+- `tests/story_check.c` — host check for content, the task chain and the save format.
 - `screenshots/` — frames taken from a software renderer, not from a real PS2.
 - `src/world.c`, `src/world.h` — old city/era data, not used by the current build.
 - `.github/workflows/build.yml` — PS2 ELF build.
