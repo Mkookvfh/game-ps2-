@@ -2,13 +2,13 @@
 
 > Homebrew 2D nature walk for PlayStation 2, built with gsKit and the PS2SDK.
 
-## ⚠️ Important Notice
+## Important Notice
 
-This is a fan‑made project for personal development and testing only. **Not for sale or commercial distribution.** Not affiliated with Ubisoft.
+This is a fan-made PlayStation 2 homebrew project for personal development and testing.
 
 ## 🎮 What the game is
 
-**Valley Walk** is a slow 2D side‑view exploration game. There are no enemies and no fighting. You walk, jump, talk to villagers and finish tasks in seven valleys:
+**Valley Walk** is a quiet 2D side-view exploration game. There are no enemies or combat. You walk, jump, talk to villagers and finish tasks across seven valleys. All in-game menus, objectives, notices and dialogue are displayed in Thai:
 
 1. **Meadow Gate** — flower fields, two houses, Grandma Yai.
 2. **Bamboo Grove** — tall bamboo, falling leaves, cutters and herbalists.
@@ -30,12 +30,14 @@ The save holds everything that matters:
 - the day, the hour and the minutes,
 - the task you are on and every task you finished,
 - the gates you touched and the herbs, lamps and flowers you took,
+- your growing bonds with villagers,
 - your measured play time,
 - your sound and rumble choices.
 
 When it saves:
 
 - **after every finished task**,
+- **after a villager bond grows**,
 - **at the start of a new day**,
 - **every 60 seconds of walking**,
 - **when you press START**.
@@ -50,7 +52,7 @@ At start the game reads the card and shows a small title screen. Choose **CONTIN
 
 A save from another version does not load: the file has a checksum and a version number, and a broken or old file is refused without touching your walk.
 
-## 👥 Villagers and their own schedule
+## 👥 Villagers, schedules and bonds
 
 Sixteen villagers live in the valleys. Each one has three time slots of his or her own day. They move to a different place and do a different thing as the hours pass:
 
@@ -63,7 +65,9 @@ Sixteen villagers live in the valleys. Each one has three time slots of his or h
 - BAN, PIM, TON, DEE, FAH and RIW each have their own three slots.
 - SIW, PHON, MALI and CHIT live in the pine hollow and by the cloud pool.
 
-If you come at the wrong hour, nobody is there. Press **L1** to rest on the spot and let the hours pass. The name and the current activity of a villager show above them when you come close.
+If you come at the wrong hour, nobody is there. Hold **L1** to rest and skip time quickly. Each villager remembers you: a first conversation begins a bond, repeated conversations on later days deepen it, and dialogue changes as trust grows. The journal tracks how many villagers know you. The name and current activity of a villager appear above them when you come close.
+
+The PS2 build includes a compact Thai bitmap font generated from GNU FreeSerif, so Thai text and combining marks render without a runtime font module. The font notice and license are in `assets/`.
 
 ## 🔊 Sound
 
@@ -87,8 +91,8 @@ Sound and rumble have a switch on the title screen: `SOUND ON/OFF` and `RUMBLE O
 - D‑pad left / right or left stick: walk
 - R1: run
 - Cross: jump
-- Circle: talk, pick up a herb, light a lamp, read a gate
-- L1: rest and pass the time
+- Circle: talk, pick up a herb, light a lamp, read a gate, or close dialogue
+- Hold L1: rest and pass time quickly
 - START: save now
 - SELECT: open the field journal
 The pad rumbles for a moment when a task is done, and again when a manual save works or fails. Rumble stays silent when it is switched off.
@@ -116,6 +120,7 @@ The last task sends you back to the shrine for a morning word with Mae. That pla
 SELECT opens a page over the trail:
 
 - your play time, the day and the clock,
+- how many villagers you have met,
 - all seven valleys with `OPEN` or `LOCKED` and how many of their tasks are done,
 - a map of the whole trail with a gold mark for your place,
 - the task you are on, with its hint.
@@ -127,11 +132,11 @@ The walk pauses while the page is open. SELECT, Cross or Circle closes it.
 `tests/story_check.c` walks the whole task chain on a PC at run speed, waits for the hours with L1, and counts the frames at 60 frames a second:
 
 ```
-frames: 301606  ->  83:46 measured
-waiting for hours: 37:47  walking and talking: 45:59
+frames: 123494  ->  34:18 measured
+waiting for hours: 13:03  walking and talking: 21:15
 ```
 
-So the fastest possible walk through the 32 tasks takes about **1 hour 24 minutes**. 46 minutes of that is walking and talking, 38 minutes is waiting for villagers to reach their hour. A player who reads the text, looks around and takes the long route needs about two to three times that, so about **2 to 4 hours**. This is not the 20 to 30 hours of a large game: the chain is long for a homebrew walk, not long for a big title.
+The host run completes all 32 tasks in about **34 minutes** at run speed, including the faster L1 waits. A player who reads the dialogue and explores at their own pace will take longer.
 
 ## 🛠️ Build
 
@@ -160,21 +165,36 @@ cd /tmp && ./save_check
 
 gcc -std=gnu99 -O1 -DSOUND_HOST_TEST -I. -Isrc tests/sound_check.c src/sound.c -lm -o /tmp/sound_check
 /tmp/sound_check
+
+gcc -std=gnu99 -Wall -Wextra -Werror -Isrc tests/thai_text_check.c -o /tmp/thai_text_check
+/tmp/thai_text_check
 ```
 
-The first check validates every task, walks the full chain and round-trips the save struct. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
+The first check validates every task, walks the full chain, verifies villager bond progression and round-trips the save struct. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
 
 The third check runs the sound mixer with no PS2 audio: it plays each sound, measures its length and its level, and checks that the off switch gives silence and cuts the tones. It cannot hear anything: the real PS2 output is not tested here.
+The Thai text check verifies UTF-8 decoding, glyph advances, combining marks, digits and malformed input fallback.
+
+The Thai glyph header is checked in, so normal PS2 builds do not need FreeType. To regenerate it, install FreeType development headers and GNU FreeSerif, then run:
+
+```bash
+gcc -std=c99 -O2 tools/generate-thai-font.c $(pkg-config --cflags --libs freetype2) -o /tmp/generate-thai-font
+/tmp/generate-thai-font /path/to/FreeSerif.ttf > src/thai_font.h
+```
 
 ## 📁 Layout
 
-- `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, 2D pixel sprites for the walker and the villagers (14x22 pixels, four leg frames: standing, two walk frames and a jump), bitmap font, title screen and HUD.
+- `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, 2D pixel sprites for the walker and the villagers (14x22 pixels, four leg frames: standing, two walk frames and a jump), Thai/ASCII bitmap text, title screen and HUD.
+- `src/thai_font.h`, `src/text_layout.h` — the Thai glyph data and UTF-8 layout used by the PS2 renderer.
+- `tools/generate-thai-font.c` — optional FreeType tool to regenerate Thai glyph data from GNU FreeSerif.
+- `assets/FONT-NOTICE.txt`, `assets/GPL-3.txt` — attribution and license for the generated Thai font glyphs.
 - `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 32 tasks and the ending text.
 - `src/save.c`, `src/save.h` — the save struct that both sides use, the checksum and the memory card file.
 - `src/sound.c`, `src/sound.h` — the five tones, the small mixer, the off switch and the audsrv hook to the SPU2.
 - `tests/story_check.c` — host check for content and the task chain.
 - `tests/save_check.c` — host check for a missing card, a full card, a damaged file and another version.
 - `tests/sound_check.c` — host check for the mixer, the tone lengths and the off switch.
-- `screenshots/` — frames taken from a software renderer, not from a real PS2.
+- `screenshots/` — frames from an earlier English UI build, taken with a software renderer rather than a real PS2.
+- `src/main.c`, `src/player.c`, `src/ai_npc.c`, `src/combat.c` — an older, unused prototype; these files are not part of the Valley Walk build.
 - `src/world.c`, `src/world.h` — old city/era data, not used by the current build.
 - `.github/workflows/build.yml` — PS2 ELF build.

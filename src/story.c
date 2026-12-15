@@ -1,7 +1,7 @@
 /* =========================================
    MUEANG ISARA - STORY AND WORLD DATA
-   Five valleys, twelve villagers with their
-   own daily schedule, props and 18 missions.
+   Seven valleys, sixteen villagers and
+   thirty-two linked tasks.
    ========================================= */
 
 #include "story.h"
@@ -15,13 +15,13 @@
    ========================================= */
 
 static const AreaInfo areas[AREA_COUNT] = {
-    {"MEADOW GATE",    2900.0f, 0, 0, 0},
-    {"BAMBOO GROVE",   3200.0f, 0, 1, 3},
-    {"RIVER CROSSING", 2900.0f, 1, 2, 6},
-    {"MIST RIDGE",     2400.0f, 0, 3, 10},
-    {"SUNSET SHRINE",  2000.0f, 0, 4, 13},
-    {"PINE HOLLOW",    2600.0f, 0, 0, 17},
-    {"CLOUD POOL",     2200.0f, 0, 3, 24}
+    {"ทุ่งประตู",       2900.0f, 0, 0, 0},
+    {"ป่าไผ่",          3200.0f, 0, 1, 3},
+    {"ลำน้ำข้ามฝั่ง",   2900.0f, 1, 2, 6},
+    {"สันเขาหมอก",      2400.0f, 0, 3, 10},
+    {"ศาลตะวันเย็น",    2000.0f, 0, 4, 13},
+    {"ป่าสนเงียบ",      2600.0f, 0, 0, 17},
+    {"สระเมฆ",          2200.0f, 0, 3, 24}
 };
 
 static const float landmark_x[AREA_COUNT][AREA_VIEWS] = {
@@ -54,137 +54,170 @@ typedef struct {
     const char *name;
     int color;
     const char *greet[3];
+    const char *bonded[2];
     Slot slot[3];
 } Villager;
 
 static const Villager villagers[VILLAGER_COUNT] = {
-    {"YAI", 0,
-     {"THE RIVER REMEMBERS EVERY FOOTSTEP.",
-      "YOU WALK LIGHT, CHILD. GOOD.",
-      "SIT WITH ME WHEN THE SUN COMES UP."},
-     {{6, 10, 0,  420.0f, "AT HER HOUSE"},
-      {10, 14, 0, 980.0f,  "IN THE FLOWER FIELD"},
-      {14, 18, 0, 1520.0f, "AT THE WELL"}}},
+    {"ยาย", 0,
+     {"สายน้ำจำทุกย่างก้าวของผู้คน",
+      "เจ้าเดินอย่างแผ่วเบา ดีมาก",
+      "มานั่งคุยกับย่าตอนตะวันขึ้นนะ"},
+     {"ถ้าเหนื่อยก็แวะมานั่งพักกับยายได้",
+      "ยายภูมิใจที่เห็นเจ้าใส่ใจผู้คน"},
+     {{6, 10, 0,  420.0f, "อยู่ที่บ้าน"},
+      {10, 14, 0, 980.0f,  "เก็บดอกไม้ในทุ่ง"},
+      {14, 18, 0, 1520.0f, "ตักน้ำที่บ่อน้ำ"}}},
 
-    {"LHIN", 1,
-     {"BAMBOO SINGS WHEN YOU CUT IT RIGHT.",
-      "THE GROVE IS TALLER THAN LAST SPRING.",
-      "TAKE THE LOW TRAIL. IT IS DRY."},
-     {{8, 13, 1, 700.0f,  "CUTTING BAMBOO"},
-      {13, 16, 1, 1500.0f, "STACKING POLES"},
-      {16, 20, 1, 2150.0f, "AT THE GROVE HUT"}}},
+    {"หลิน", 1,
+     {"ไผ่ร้องเพลงเมื่อเราตัดอย่างรู้ใจ",
+      "ป่าไผ่สูงขึ้นทุกปีเลยนะ",
+      "ทางล่างแห้งดี เดินทางนั้นเถอะ"},
+     {"ข้าจะสอนเจ้าฟังเสียงไผ่ให้ดีขึ้น",
+      "ป่าไผ่ต้อนรับเจ้าเหมือนคนในบ้านแล้ว"},
+     {{8, 13, 1, 700.0f,  "ตัดไผ่"},
+      {13, 16, 1, 1500.0f, "มัดลำไผ่"},
+      {16, 20, 1, 2150.0f, "พักที่กระท่อม"}}},
 
-    {"NOK", 2,
-     {"LETTERS TRAVEL FASTER THAN RUMOUR.",
-      "I CARRY POST BETWEEN THE VALLEYS.",
-      "TWO BRIDGES DOWN AND STILL NO REST."},
-     {{7, 12, 1, 420.0f,  "SETTING OFF WITH POST"},
-      {12, 17, 1, 2600.0f, "ON THE FAR TRAIL"},
-      {17, 20, 1, 1500.0f, "RESTING BY THE POLES"}}},
+    {"นก", 2,
+     {"จดหมายเดินทางไวกว่าเสียงลือ",
+      "ข้าส่งข่าวไปมาระหว่างหุบเขา",
+      "ข้ามมาตั้งสองสะพาน ยังไม่ได้พักเลย"},
+     {"ข้าฝากข่าวดีของหมู่บ้านให้เจ้าได้",
+      "เมื่อมีเจ้าอยู่ ผู้คนก็ใกล้กันขึ้น"},
+     {{7, 12, 1, 420.0f,  "ออกส่งจดหมาย"},
+      {12, 17, 1, 2600.0f, "เดินทางไกล"},
+      {17, 20, 1, 1500.0f, "พักข้างกองไผ่"}}},
 
-    {"SOM", 3,
-     {"THE RIVER IS LOW THIS WEEK.",
-      "FISH BITE BEST IN THE AFTERNOON.",
-      "MIND THE CURRENT NEAR THE BROKEN DECK."},
-     {{6, 11, 2, 760.0f,  "CHECKING NETS"},
-      {14, 19, 2, 1520.0f, "FISHING THE RIVER"},
-      {19, 22, 2, 1530.0f, "COOKING DINNER"}}},
+    {"สม", 3,
+     {"สัปดาห์นี้น้ำในแม่น้ำลดลง",
+      "ช่วงบ่ายปลากินเหยื่อดีที่สุด",
+      "ระวังกระแสน้ำตรงสะพานที่พังด้วย"},
+     {"ไว้วันหลังข้าจะพาเจ้าลองทอดแห",
+      "แม่น้ำสงบขึ้นเมื่อมีเพื่อนนั่งข้างๆ"},
+     {{6, 11, 2, 760.0f, "ตรวจแหจับปลา"},
+      {14, 19, 2, 1520.0f, "ทอดแหในแม่น้ำ"},
+      {19, 22, 2, 1530.0f, "ทำอาหารเย็น"}}},
 
-    {"KHAM", 4,
-     {"SHEEP KNOW THE MIST BEFORE WE DO.",
-      "I WATCH THE SUN FROM THE TOP.",
-      "COME UP AT DAWN. THE VIEW IS FREE."},
-     {{5, 9, 3, 2200.0f, "WATCHING THE SUN RISE"},
-      {9, 15, 3, 900.0f,  "WALKING THE SHEEP"},
-      {15, 20, 3, 1500.0f, "LEADING THEM HOME"}}},
+    {"คำ", 4,
+     {"แกะรู้ว่าหมอกจะลงก่อนพวกเรา",
+      "ข้าชอบมองตะวันจากยอดเขา",
+      "ขึ้นมาดูแสงเช้าสิ วิวนี้ไม่คิดเงิน"},
+     {"แกะจำเสียงฝีเท้าของเจ้าได้แล้ว",
+      "ขอบใจที่ช่วยดูแลทางเดินและผู้คน"},
+     {{5, 9, 3, 2200.0f, "ชมตะวันขึ้น"},
+      {9, 15, 3, 900.0f,  "พาแกะเดินเล่น"},
+      {15, 20, 3, 1500.0f, "พาแกะกลับบ้าน"}}},
 
-    {"MAE", 5,
-     {"THE OLD GATE STILL OPENS AT DUSK.",
-      "LAMPS ARE FOR GUESTS, NOT FOR FEAR.",
-      "COME BACK WHEN THE SKY TURNS PINK."},
-     {{6, 11, 4, 520.0f,  "SWEEPING THE GATE"},
-      {11, 17, 4, 1100.0f, "KEEPING THE HALL"},
-      {17, 21, 4, 1820.0f, "LIGHTING THE LAMPS"}}},
+    {"แม่", 5,
+     {"ประตูเก่ายังเปิดรับผู้คนยามเย็น",
+      "จุดตะเกียงไว้ต้อนรับ ไม่ใช่เพราะกลัว",
+      "กลับมาอีกทีตอนฟ้าเป็นสีชมพูนะ"},
+     {"ศาลนี้เป็นบ้านของเจ้าเสมอ",
+      "เจ้าช่วยให้แสงสว่างกลับมาที่หุบเขา"},
+     {{6, 11, 4, 520.0f,  "กวาดหน้าประตู"},
+      {11, 17, 4, 1100.0f, "ดูแลศาล"},
+      {17, 21, 4, 1820.0f, "จุดตะเกียง"}}},
 
-    {"BAN", 6,
-     {"THE BRIDGE NEEDS THREE NEW BOARDS.",
-      "GOOD WOOD, THAT GROVE UP NORTH.",
-      "WAIT FOR THE PLANKS TO DRY."},
-     {{8, 12, 0, 1300.0f, "FIXING THE BRIDGE RAIL"},
-      {12, 17, 0, 700.0f,  "CUTTING BOARDS"},
-      {17, 20, 0, 1300.0f, "SWEEPING SAWDUST"}}},
+    {"บาน", 6,
+     {"สะพานต้องใช้ไม้ใหม่อีกสามแผ่น",
+      "ไม้จากป่าเหนือแข็งแรงดีนะ",
+      "รอให้ไม้แห้งก่อนค่อยใช้"},
+     {"ข้าซ่อมสะพานได้ไวขึ้นเมื่อมีเจ้า",
+      "ชาวบ้านทุกคนพูดถึงน้ำใจของเจ้า"},
+     {{8, 12, 0, 1300.0f, "ซ่อมราวสะพาน"},
+      {12, 17, 0, 700.0f,  "เลื่อยแผ่นไม้"},
+      {17, 20, 0, 1300.0f, "กวาดขี้เลื่อย"}}},
 
-    {"PIM", 7,
-     {"I SAW A BLUE BIRD TODAY!",
-      "DO YOU KNOW WHERE THE WELL GOES?",
-      "I AM NOT TIRED. I AM NOT."},
-     {{8, 12, 0, 700.0f,  "CHASING BUTTERFLIES"},
-      {12, 16, 0, 1500.0f, "PLAYING BY THE WELL"},
-      {16, 19, 0, 420.0f,  "RUNNING HOME"}}},
+    {"พิม", 7,
+     {"วันนี้ข้าเห็นนกสีฟ้าด้วย!",
+      "เจ้ารู้ไหมว่าบ่อน้ำอยู่ตรงไหน",
+      "ข้าไม่เหนื่อยสักหน่อย ไม่เหนื่อยเลย"},
+     {"ข้าเก็บดอกไม้ดอกสวยไว้ให้เจ้า",
+      "พรุ่งนี้เรามาวิ่งเล่นด้วยกันอีกนะ"},
+     {{8, 12, 0, 700.0f,  "วิ่งไล่ผีเสื้อ"},
+      {12, 16, 0, 1500.0f, "เล่นอยู่ข้างบ่อ"},
+      {16, 19, 0, 420.0f,  "วิ่งกลับบ้าน"}}},
 
-    {"TON", 8,
-     {"THE BOAT LEAKS. I BAIL IT ANYWAY.",
-      "FOLK CROSS HERE WHEN THE DECK BREAKS.",
-      "TIE THE ROPE TWICE. ALWAYS TWICE."},
-     {{7, 12, 2, 900.0f,  "PULLING THE BOAT UP"},
-      {12, 18, 2, 2400.0f, "CARRYING FOLK ACROSS"},
-      {18, 21, 2, 900.0f,  "TIDYING THE ROPES"}}},
+    {"ต้น", 8,
+     {"เรือรั่ว แต่ข้าก็ยังวิดน้ำอยู่",
+      "คนยังต้องข้ามแม่น้ำแม้สะพานจะพัง",
+      "ผูกเชือกสองรอบ จำไว้นะ"},
+     {"ข้าจะพาเจ้านั่งเรือข้ามไปฝั่งโน้น",
+      "แม่น้ำกว้างแค่ไหน เราก็ข้ามไปด้วยกัน"},
+     {{7, 12, 2, 900.0f,  "ลากเรือขึ้นฝั่ง"},
+      {12, 18, 2, 2400.0f, "พาคนข้ามน้ำ"},
+      {18, 21, 2, 900.0f,  "เก็บเชือกให้เรียบร้อย"}}},
 
-    {"DEE", 9,
-     {"HERBS ANSWER BEST AT MIDDAY.",
-      "THREE LEAVES, NOT FOUR. FOUR IS BITTER.",
-      "THE GROVE KEEPS ITS OWN STORE."},
-     {{9, 14, 1, 1050.0f, "PICKING HERBS"},
-      {14, 18, 1, 2400.0f, "DRYING HERBS IN THE SUN"},
-      {18, 20, 1, 1050.0f, "PACKING HER BAG"}}},
+    {"ดี", 9,
+     {"สมุนไพรเก็บตอนเที่ยงดีที่สุด",
+      "เอาสามใบพอ สี่ใบจะขมเกินไป",
+      "ป่าไผ่เก็บของดีไว้ให้เราเสมอ"},
+     {"ข้าจะแบ่งสูตรยาสมุนไพรให้เจ้า",
+      "เจ้ารู้จักป่าดีราวกับเติบโตที่นี่"},
+     {{9, 14, 1, 1050.0f, "เก็บสมุนไพร"},
+      {14, 18, 1, 2400.0f, "ตากสมุนไพรกลางแดด"},
+      {18, 20, 1, 1050.0f, "จัดสมุนไพรใส่ถุง"}}},
 
-    {"FAH", 10,
-     {"WOOL FROM THE RIDGE MAKES WARM CLOTH.",
-      "I DYE WITH FLOWERS, NOT WITH CHEMICALS.",
-      "THE WIND HERE TELLS THE WEATHER."},
-     {{7, 12, 3, 600.0f,  "SPINNING WOOL"},
-      {12, 17, 3, 1700.0f, "DYEING CLOTH"},
-      {17, 20, 3, 600.0f,  "FOLDING THE CLOTH"}}},
+    {"ฟ้า", 10,
+     {"ขนแกะจากสันเขาทำผ้าอุ่นดี",
+      "ข้าย้อมผ้าด้วยดอกไม้ ไม่ใช้สารเคมี",
+      "ลมบนนี้บอกเราได้ว่าฝนจะมาเมื่อไร"},
+     {"ข้าจะทอสีของดอกไม้ที่เจ้าเก็บมา",
+      "ผืนผ้านี้มีเรื่องราวของเราทุกคน"},
+     {{7, 12, 3, 600.0f,  "ปั่นขนแกะ"},
+      {12, 17, 3, 1700.0f, "ย้อมผ้า"},
+      {17, 20, 3, 600.0f,  "พับผ้าเก็บ"}}},
 
-    {"RIW", 11,
-     {"THE DRUM IS THE VALLEY HEARTBEAT.",
-      "I PLAY WHEN THE SHADOWS GROW LONG.",
-      "LISTEN BEFORE YOU SPEAK."},
-     {{9, 13, 4, 900.0f,  "PRACTISING THE DRUM"},
-      {16, 20, 4, 1500.0f, "PLAYING AT THE TERRACE"},
-      {20, 22, 4, 900.0f,  "CARRYING THE DRUM HOME"}}},
+    {"ริว", 11,
+     {"เสียงกลองคือหัวใจของหุบเขา",
+      "ข้าจะตีกลองเมื่อเงายาวขึ้น",
+      "ฟังให้ดีก่อนเอ่ยคำพูดนะ"},
+     {"ข้าจะสอนจังหวะกลองให้เจ้าสักวัน",
+      "จังหวะนี้เป็นของทุกคนที่เดินทางด้วยกัน"},
+     {{9, 13, 4, 900.0f,  "ซ้อมตีกลอง"},
+      {16, 20, 4, 1500.0f, "ตีกลองที่ลาน"},
+      {20, 22, 4, 900.0f,  "ยกกลองกลับบ้าน"}}},
 
-    {"SIW", 12,
-     {"PINE NEEDLES SOFTEN THE PATH.",
-      "I RAKED THIS HOLLOW FOR TEN YEARS.",
-      "SMELL THAT? RESIN AND RAIN."},
-     {{7, 12, 5, 600.0f,  "RAKING THE PINE PATH"},
-      {12, 17, 5, 1600.0f, "CARRYING NEEDLES HOME"},
-      {17, 21, 5, 600.0f,  "SITTING BY HER DOOR"}}},
+    {"ซิว", 12,
+     {"ใบสนทำให้ทางเดินนุ่มขึ้น",
+      "ข้ากวาดป่านี้มาสิบปีแล้ว",
+      "ได้กลิ่นไหม ยางสนกับสายฝน"},
+     {"ข้าดีใจที่มีคนเห็นความงามของป่านี้",
+      "ทางเดินนี้จะนุ่มเสมอเมื่อเราเดินไปด้วยกัน"},
+     {{7, 12, 5, 600.0f,  "กวาดทางในป่าสน"},
+      {12, 17, 5, 1600.0f, "ขนใบสนกลับบ้าน"},
+      {17, 21, 5, 600.0f,  "นั่งพักหน้าบ้าน"}}},
 
-    {"PHON", 13,
-     {"THE HOLLOW IS QUIET AT NIGHT.",
-      "OWLS ANSWER IF YOU WHISTLE LOW.",
-      "TAKE THE NEEDLE PATH. IT IS SOFT."},
-     {{6, 10, 5, 2200.0f, "WALKING THE HOLLOW EDGE"},
-      {18, 23, 5, 1340.0f, "LISTENING FOR OWLS"},
-      {10, 14, 5, 1340.0f, "MENDING FENCES"}}},
+    {"พร", 13,
+     {"กลางคืนที่นี่เงียบจนได้ยินเสียงป่า",
+      "ลองผิวปากเบาๆ แล้วนกฮูกจะตอบ",
+      "เดินทางใบสนสิ นุ่มเท้าดี"},
+     {"คืนนี้ข้าจะพาเจ้าไปฟังเสียงนกฮูก",
+      "ป่ากลางคืนไม่น่ากลัวเมื่อมีเพื่อน"},
+     {{6, 10, 5, 2200.0f, "เดินริมป่า"},
+      {18, 23, 5, 1340.0f, "ฟังเสียงนกฮูก"},
+      {10, 14, 5, 1340.0f, "ซ่อมรั้ว"}}},
 
-    {"MALI", 14,
-     {"THE POOL HOLDS THE WHOLE SKY.",
-      "CLOUD WATER IS COLD AND SWEET.",
-      "FILL YOUR CUP BEFORE SUNSET."},
-     {{8, 13, 6, 900.0f,  "FILLING WATER JARS"},
-      {13, 18, 6, 1700.0f, "WASHING CLOTH AT THE POOL"},
-      {18, 21, 6, 900.0f,  "WALKING THE JARS HOME"}}},
+    {"มะลิ", 14,
+     {"สระน้ำสะท้อนท้องฟ้าทั้งผืน",
+      "น้ำจากเมฆเย็นและหวานชื่นใจ",
+      "เติมน้ำใส่ถ้วยก่อนตะวันตกนะ"},
+     {"ข้าตักน้ำเผื่อเจ้าไว้แล้ว",
+      "สระนี้สงบขึ้นทุกครั้งที่เราได้พบกัน"},
+     {{8, 13, 6, 900.0f,  "ตักน้ำใส่ไห"},
+      {13, 18, 6, 1700.0f, "ซักผ้าริมสระ"},
+      {18, 21, 6, 900.0f,  "หิ้วไหกลับบ้าน"}}},
 
-    {"CHIT", 15,
-     {"I COUNT THE STARS FROM THE POOL.",
-      "FORTY ONE LAST NIGHT. I CHECKED TWICE.",
-      "STAY UNTIL THE MOON IS HIGH."},
-     {{9, 15, 6, 420.0f,  "READING BY THE POOL"},
-      {21, 24, 6, 1900.0f, "COUNTING STARS"},
-      {15, 19, 6, 1120.0f, "TEACHING THE CHILDREN"}}}
+    {"ชิต", 15,
+     {"ข้านับดาวจากริมสระน้ำ",
+      "เมื่อคืนมีสี่สิบเอ็ดดวง ข้านับสองรอบ",
+      "อยู่จนกว่าพระจันทร์จะลอยสูงนะ"},
+     {"คืนนี้ข้าจะสอนเจ้านับดาวบนฟ้า",
+      "เจ้าคือเพื่อนคนหนึ่งที่ข้าดีใจที่ได้พบ"},
+     {{9, 15, 6, 420.0f,  "อ่านหนังสือริมสระ"},
+      {21, 24, 6, 1900.0f, "นับดาวบนฟ้า"},
+      {15, 19, 6, 1120.0f, "สอนหนังสือเด็กๆ"}}}
 };
 
 /* =========================================
@@ -310,132 +343,132 @@ typedef struct {
 
 static const Mission missions[MISSION_COUNT] = {
     {M_VISIT, 0, 0, 3, -1, 0, 24,
-     "THREE MEADOW GATES",
-     "TOUCH ALL THREE GLOWING GATES IN THE MEADOW"},
+     "ประตูสามแห่งแห่งทุ่งหญ้า",
+     "ไปแตะประตูเรืองแสงทั้งสามแห่งในทุ่งหญ้า"},
 
     {M_TALK, 0, 0, 1, 0, 6, 10,
-     "WORD WITH GRANDMA YAI",
-     "YAI IS AT HER HOUSE IN THE MORNING, 06 TO 10"},
+     "พูดคุยกับยาย",
+     "ยายอยู่บ้านช่วงเช้า ตั้งแต่ 06 ถึง 10 นาฬิกา"},
 
     {M_COLLECT, 0, PROP_HERB, 3, -1, 0, 24,
-     "THREE MEADOW HERBS",
-     "PICK 3 HERBS, THEN TAKE THEM TO YAI"},
+     "เก็บสมุนไพรในทุ่ง 3 ชนิด",
+     "เก็บสมุนไพร 3 ชิ้น แล้วนำไปให้ยาย"},
 
     {M_ARRIVE, 1, 0, 1, -1, 0, 24,
-     "REACH THE BAMBOO GROVE",
-     "WALK TO THE FAR END OF THE MEADOW"},
+     "เดินทางถึงป่าไผ่",
+     "เดินไปสุดทางทุ่งหญ้าเพื่อเข้าสู่ป่าไผ่"},
 
     {M_TALK, 1, 0, 1, 1, 8, 13,
-     "LHIN THE BAMBOO CUTTER",
-     "LHIN CUTS BAMBOO FROM 08 TO 13"},
+     "พบหลิน คนตัดไผ่",
+     "หลินตัดไผ่ตั้งแต่ 08 ถึง 13 นาฬิกา"},
 
     {M_COLLECT, 1, PROP_HERB, 4, -1, 0, 24,
-     "FOUR BAMBOO HERBS",
-     "DEE LEFT 4 HERBS ALONG THE GROVE"},
+     "เก็บสมุนไพรในป่าไผ่ 4 ชิ้น",
+     "ดีวางสมุนไพรไว้ตามทางในป่าไผ่ 4 ชิ้น"},
 
     {M_ARRIVE, 2, 0, 1, -1, 0, 24,
-     "REACH THE RIVER CROSSING",
-     "FOLLOW THE TRAIL PAST THE GROVE HUT"},
+     "เดินทางถึงทางข้ามแม่น้ำ",
+     "เดินตามทางผ่านกระท่อมในป่าไผ่"},
 
     {M_VISIT, 2, 0, 3, -1, 0, 24,
-     "THREE RIVER GATES",
-     "TOUCH THE THREE GATES ABOVE THE WATER"},
+     "ประตูสามแห่งริมแม่น้ำ",
+     "ไปแตะประตูทั้งสามแห่งที่อยู่เหนือสายน้ำ"},
 
     {M_TALK, 2, 0, 1, 3, 14, 19,
-     "FISHER SOM",
-     "SOM FISHES FROM 14 TO 19. MIND THE CURRENT"},
+     "พบสม ชาวประมง",
+     "สมออกหาปลาตั้งแต่ 14 ถึง 19 นาฬิกา ระวังกระแสน้ำ"},
 
     {M_COLLECT, 2, PROP_LAMP, 3, -1, 0, 24,
-     "LIGHT THREE RIVER LAMPS",
-     "LIGHT 3 LAMPS ON THE TWO BANKS"},
+     "จุดตะเกียงริมแม่น้ำ 3 ดวง",
+     "จุดตะเกียง 3 ดวงบนริมฝั่งทั้งสอง"},
 
     {M_ARRIVE, 3, 0, 1, -1, 0, 24,
-     "CLIMB THE MIST RIDGE",
-     "THE RIDGE TRAIL STARTS PAST THE FAR BANK"},
+     "ขึ้นไปบนสันเขาหมอก",
+     "ทางขึ้นสันเขาเริ่มจากริมฝั่งอีกด้าน"},
 
     {M_TALK, 3, 0, 1, 4, 5, 9,
-     "SHEPHERD KHAM AT DAWN",
-     "KHAM WATCHES THE SUNRISE FROM 05 TO 09"},
+     "พบคำ คนเลี้ยงแกะยามเช้า",
+     "คำชมตะวันขึ้นบนยอดเขาตั้งแต่ 05 ถึง 09 นาฬิกา"},
 
     {M_COLLECT, 3, PROP_FLOWER, 4, -1, 0, 24,
-     "FOUR RIDGE FLOWERS",
-     "FOUR FLOWERS FOR FAH AND HER DYE POT"},
+     "เก็บดอกไม้บนสันเขา 4 ดอก",
+     "เก็บดอกไม้ 4 ดอกให้ฟ้าใช้ย้อมผ้า"},
 
     {M_ARRIVE, 4, 0, 1, -1, 0, 24,
-     "FIND THE SUNSET SHRINE",
-     "THE OLD GATE IS PAST THE RIDGE TOP"},
+     "ตามหาศาลตะวันเย็น",
+     "ประตูเก่าอยู่เลยยอดสันเขาไป"},
 
     {M_TALK, 4, 0, 1, 5, 18, 21,
-     "KEEPER MAE AT DUSK",
-     "MAE LIGHTS THE LAMPS FROM 18 TO 21"},
+     "พบแม่ ผู้ดูแลศาลยามเย็น",
+     "แม่จุดตะเกียงตั้งแต่ 18 ถึง 21 นาฬิกา"},
 
     {M_COLLECT, 4, PROP_FLOWER, 5, -1, 0, 24,
-     "FIVE SHRINE FLOWERS",
-     "FIVE FLOWERS FOR THE EVENING OFFERING"},
+     "เก็บดอกไม้ที่ศาล 5 ดอก",
+     "เก็บดอกไม้ 5 ดอกสำหรับเครื่องบูชายามเย็น"},
 
     {M_VISIT, 4, 0, 3, -1, 0, 24,
-     "THREE SHRINE GATES",
-     "TOUCH THE THREE GATES ON THE TERRACE"},
+     "ประตูสามแห่งบนลานศาล",
+     "ไปแตะประตูทั้งสามแห่งบนลานระเบียง"},
 
     {M_TALK, 0, 0, 1, 0, 6, 10,
-     "SUNRISE WORD WITH YAI",
-     "GO BACK TO THE MEADOW AND MEET YAI AT DAWN"},
+     "กลับไปพบยายยามตะวันขึ้น",
+     "กลับไปที่ทุ่งหญ้าเพื่อพบยายในยามเช้า"},
 
     {M_TALK, 1, 0, 1, 2, 12, 17,
-     "POSTMAN NOK ON THE FAR TRAIL",
-     "NOK CARRIES POST ON THE FAR GROVE TRAIL, 12 TO 17"},
+     "พบนก บุรุษส่งจดหมายบนทางไกล",
+     "นกเดินส่งจดหมายบนทางไกลในป่าไผ่ เวลา 12 ถึง 17 นาฬิกา"},
 
     {M_VISIT, 3, 0, 3, -1, 0, 24,
-     "THE THREE RIDGE GATES AGAIN",
-     "WALK THE RIDGE ONCE MORE AND TOUCH ITS GATES"},
+     "กลับไปแตะประตูทั้งสามบนสันเขา",
+     "เดินข้ามสันเขาอีกครั้งแล้วแตะประตูทั้งสาม"},
 
     {M_COLLECT, 0, PROP_FLOWER, 2, -1, 0, 24,
-     "TWO MEADOW FLOWERS",
-     "PIM WANTS TWO FLOWERS FROM THE MEADOW"},
+     "เก็บดอกไม้จากทุ่ง 2 ดอก",
+     "พิมอยากได้ดอกไม้จากทุ่งหญ้า 2 ดอก"},
 
     {M_ARRIVE, 5, 0, 1, -1, 0, 24,
-     "THE PINE HOLLOW TRAIL",
-     "THE NEEDLE PATH LEAVES FROM BEHIND THE SHRINE"},
+     "เดินไปตามทางในป่าสน",
+     "ทางปูด้วยใบสนเริ่มอยู่หลังศาล"},
 
     {M_TALK, 3, 0, 1, 4, 9, 15,
-     "KHAM WITH THE SHEEP",
-     "KHAM WALKS THE SHEEP FROM 09 TO 15"},
+     "พบคำพร้อมฝูงแกะ",
+     "คำพาฝูงแกะเดินเล่นตั้งแต่ 09 ถึง 15 นาฬิกา"},
 
     {M_GATHER, 5, 0, 5, -1, 0, 24,
-     "FIVE GIFTS FROM THE HOLLOW",
-     "PICK ANY FIVE HERBS, LAMPS OR FLOWERS IN THE HOLLOW"},
+     "เก็บของฝากจากป่าสน 5 ชิ้น",
+     "เก็บสมุนไพร ตะเกียง หรือดอกไม้อะไรก็ได้ 5 ชิ้นในป่าสน"},
 
     {M_NIGHT, 1, 0, 1, -1, 20, 23,
-     "BAMBOO AFTER DARK",
-     "STAND IN THE GROVE BETWEEN 20 AND 23. LISTEN"},
+     "ป่าไผ่หลังตะวันตก",
+     "อยู่ในป่าไผ่ช่วง 20 ถึง 23 นาฬิกา แล้วลองฟังเสียงรอบตัว"},
 
     {M_TALK, 1, 0, 1, 9, 9, 14,
-     "DEE IN THE HERB ROWS",
-     "DEE PICKS HERBS IN THE GROVE FROM 09 TO 14"},
+     "พบดีในแปลงสมุนไพร",
+     "ดีเก็บสมุนไพรในป่าไผ่ตั้งแต่ 09 ถึง 14 นาฬิกา"},
 
     {M_COLLECT, 5, PROP_LAMP, 2, -1, 0, 24,
-     "TWO HOLLOW LAMPS",
-     "LIGHT THE TWO PINE LAMPS FOR SIW"},
+     "จุดตะเกียงในป่าสน 2 ดวง",
+     "จุดตะเกียงสองดวงในป่าสนให้ซิว"},
 
     {M_ARRIVE, 6, 0, 1, -1, 0, 24,
-     "CLIMB TO THE CLOUD POOL",
-     "THE POOL TRAIL RISES PAST THE HOLLOW"},
+     "ขึ้นไปยังสระเมฆ",
+     "ทางขึ้นสระเมฆอยู่เลยป่าสนไป"},
 
     {M_TALK, 4, 0, 1, 11, 16, 20,
-     "RIW AT THE TERRACE",
-     "RIW PLAYS THE DRUM FROM 16 TO 20"},
+     "พบริวที่ลานระเบียง",
+     "ริวตีกลองที่ลานตั้งแต่ 16 ถึง 20 นาฬิกา"},
 
     {M_NIGHT, 4, 0, 1, -1, 21, 24,
-     "LAMPS, DRUM AND STARS",
-     "STAY AT THE SHRINE AFTER 21 AND WATCH THE SKY"},
+     "ตะเกียง เสียงกลอง และหมู่ดาว",
+     "อยู่ที่ศาลหลัง 21 นาฬิกา แล้วมองดูท้องฟ้า"},
 
     {M_GATHER, 6, 0, 4, -1, 0, 24,
-     "FOUR THINGS FROM THE POOL",
-     "GATHER ANY FOUR OBJECTS AROUND THE CLOUD POOL"},
+     "เก็บของรอบสระเมฆ 4 ชิ้น",
+     "เก็บสิ่งของอะไรก็ได้ 4 ชิ้นรอบสระเมฆ"},
 
     {M_TALK, 4, 0, 1, 5, 6, 11,
-     "ONE MORE WORD WITH MAE",
-     "MEET MAE AT THE GATE IN THE MORNING, 06 TO 11"}
+     "กลับไปพูดคุยกับแม่อีกครั้ง",
+     "พบแม่ที่ประตูในตอนเช้า ตั้งแต่ 06 ถึง 11 นาฬิกา"}
 };
 
 /* =========================================
@@ -451,16 +484,19 @@ static int active_mission = 0;
 static int mission_done[MISSION_COUNT];
 static int visit_mask[MISSION_COUNT];
 static int collect_hits[MISSION_COUNT];
+static int villager_bond[VILLAGER_COUNT];
+static int villager_last_talk_day[VILLAGER_COUNT];
 
 static float last_px = 0.0f;
 static float last_py = 0.0f;
 static int last_ground = 0;
 
-static char dialog_buf[192];
+static char dialog_buf[384];
 static int dialog_timer = 0;
 
-static char notice_buf[96];
+static char notice_buf[192];
 static int notice_timer = 0;
+static char time_text_buf[64];
 
 static int ending = 0;
 static int ending_page = 0;
@@ -469,14 +505,14 @@ static int save_wanted = 0;
 static int pickup_wanted = 0;
 
 static const char *ending_lines[8] = {
-    "THE SEVEN VALLEYS WAKE",
-    "YOU WALKED THE MEADOW, THE BAMBOO, THE RIVER,",
-    "THE RIDGE, THE SHRINE, THE HOLLOW AND THE POOL.",
-    "SIXTEEN VILLAGERS KNOW YOUR NAME NOW.",
-    "THE TRAIL IS OPEN BEHIND YOU AND AHEAD.",
-    "THANK YOU FOR WALKING WITH US.",
-    "YOUR WALK IS SAVED ON THE MEMORY CARD.",
-    "PRESS CROSS TO WALK AGAIN"
+    "เจ็ดหุบเขาตื่นขึ้นอีกครั้ง",
+    "เจ้าเดินผ่านทุ่งหญ้า ป่าไผ่ และสายน้ำ",
+    "ผ่านสันเขา ศาลเจ้า ป่าสน และสระเมฆ",
+    "ผู้คนทั้งสิบหกจำชื่อเจ้าได้แล้ว",
+    "เส้นทางข้างหน้าและข้างหลังเปิดต้อนรับ",
+    "ขอบใจที่ร่วมเดินทางไปด้วยกัน",
+    "บันทึกการเดินทางลงเมมโมรีการ์ดแล้ว",
+    "กดกากบาทเพื่อออกเดินทางอีกครั้ง"
 };
 
 /* =========================================
@@ -492,6 +528,14 @@ static void set_notice(const char *text)
 {
     snprintf(notice_buf, sizeof(notice_buf), "%s", text);
     notice_timer = 210;
+}
+
+static void increase_villager_bond(int index)
+{
+    if(index >= 0 && index < VILLAGER_COUNT && villager_bond[index] < 4) {
+        villager_bond[index]++;
+        save_wanted = 1;
+    }
 }
 
 static void add_minutes(int value)
@@ -524,7 +568,7 @@ static void complete_mission(void)
     mission_done[active_mission] = 1;
     save_wanted = 1;
 
-    snprintf(notice_buf, sizeof(notice_buf), "QUEST DONE: %s",
+    snprintf(notice_buf, sizeof(notice_buf), "ภารกิจสำเร็จ: %s",
              missions[active_mission].title);
     notice_timer = 240;
 
@@ -551,6 +595,8 @@ void story_init(void)
     memset(mission_done, 0, sizeof(mission_done));
     memset(visit_mask, 0, sizeof(visit_mask));
     memset(collect_hits, 0, sizeof(collect_hits));
+    memset(villager_bond, 0, sizeof(villager_bond));
+    memset(villager_last_talk_day, 0, sizeof(villager_last_talk_day));
 
     init_props();
 
@@ -686,18 +732,16 @@ int story_day(void)
 
 const char *story_time_text(void)
 {
-    static char buf[32];
-
-    snprintf(buf, sizeof(buf), "DAY %d  %02d:%02d",
+    snprintf(time_text_buf, sizeof(time_text_buf), "วันที่ %d  เวลา %02d:%02d",
              cur_day, hour_now(), cur_minutes % 60);
 
-    return buf;
+    return time_text_buf;
 }
 
 void story_rest(int frames)
 {
-    /* L1: sit and let the hours pass faster */
-    time_acc += (float)frames * 0.9f;
+    /* L1 skips time quickly so schedule-based tasks do not become long waits. */
+    time_acc += (float)frames * 4.5f;
 
     while(time_acc >= 40.0f) {
         time_acc -= 40.0f;
@@ -740,6 +784,36 @@ int story_villager(int index, VillagerPose *out)
     }
 
     return 0;
+}
+
+int story_villager_bond(int index)
+{
+    if(index < 0 || index >= VILLAGER_COUNT)
+        return 0;
+
+    return villager_bond[index];
+}
+
+int story_villager_bonded_count(void)
+{
+    int total = 0;
+
+    for(int i=0; i<VILLAGER_COUNT; i++) {
+        if(villager_bond[i] > 0)
+            total++;
+    }
+
+    return total;
+}
+
+static int story_unused_prop_slots(void)
+{
+    int total = 0;
+
+    for(int a=0; a<AREA_COUNT; a++)
+        total += PROP_MAX - prop_count[a];
+
+    return total;
 }
 
 int story_landmark_x(int area, int index)
@@ -796,7 +870,7 @@ int story_prop_done(int area, int kind)
 const char *story_quest_title(void)
 {
     if(story_done_count() >= MISSION_COUNT)
-        return "THE VALLEY IS YOURS";
+        return "หุบเขาเป็นของทุกคน";
 
     return missions[active_mission].title;
 }
@@ -804,7 +878,7 @@ const char *story_quest_title(void)
 const char *story_quest_hint(void)
 {
     if(story_done_count() >= MISSION_COUNT)
-        return "REST AND WATCH A SUNRISE";
+        return "พักผ่อน แล้วชมตะวันขึ้นอีกครั้ง";
 
     return missions[active_mission].hint;
 }
@@ -857,7 +931,7 @@ int story_quest_progress(void)
 static void say(const char *name, const char *text)
 {
     snprintf(dialog_buf, sizeof(dialog_buf), "%s: %s", name, text);
-    dialog_timer = 300;
+    dialog_timer = 600;
 }
 
 int story_dialog_active(void)
@@ -937,7 +1011,7 @@ int story_interact(void)
         collect_hits[active_mission]++;
         pickup_wanted = 1;
 
-        set_notice("PICKED UP");
+        set_notice("เก็บของแล้ว");
         dialog_timer = 0;
 
         if(collect_hits[active_mission] >= m->count)
@@ -957,17 +1031,30 @@ int story_interact(void)
             continue;
 
         const Villager *v = &villagers[i];
-        int line = (cur_day + i) % 3;
+        const char *line;
 
-        say(v->name, v->greet[line]);
+        if(villager_bond[i] >= 3)
+            line = v->bonded[1];
+        else if(villager_bond[i] > 0)
+            line = v->bonded[0];
+        else
+            line = v->greet[(cur_day + i) % 3];
+
+        say(v->name, line);
+
+        if(villager_last_talk_day[i] != cur_day) {
+            villager_last_talk_day[i] = cur_day;
+            increase_villager_bond(i);
+        }
 
         if(m != NULL && m->type == M_TALK && m->villager == i) {
             if(hour_now() >= m->from && hour_now() < m->to) {
-                say(v->name, "GOOD. THE TASK IS DONE.");
+                increase_villager_bond(i);
+                say(v->name, "ขอบใจที่มาหาข้า เราไว้ใจกันมากขึ้นแล้ว");
                 complete_mission();
             }
             else {
-                set_notice("WRONG HOUR. REST WITH L1 AND WAIT");
+                set_notice("ยังไม่ถึงเวลา พักด้วยปุ่ม L1 แล้วค่อยกลับมา");
             }
         }
 
@@ -981,7 +1068,7 @@ int story_interact(void)
         if(p->taken || fabsf(p->x - last_px) > 34.0f)
             continue;
 
-        set_notice("NOT NEEDED FOR THIS TASK");
+        set_notice("ของชิ้นนี้ยังไม่จำเป็นกับภารกิจ");
         return 1;
     }
 
@@ -991,9 +1078,9 @@ int story_interact(void)
             continue;
 
         if(landmark_done[area][i])
-            say("GATE", "THIS ONE ALREADY KNOWS YOU.");
+            say("ประตู", "ประตูนี้จำเจ้าได้แล้ว");
         else
-            say("GATE", "TOUCH IT AND THE VALLEY MARKS IT.");
+            say("ประตู", "แตะประตู แล้วหุบเขาจะจดจำเจ้า");
 
         return 1;
     }
@@ -1156,6 +1243,19 @@ void story_save_to(SaveData *data)
         for(int i=0; i<prop_count[a] && i<PROP_MAX; i++)
             data->prop_taken[a][i] = props[a][i].taken ? 1 : 0;
     }
+
+    int villager = 0;
+    for(int i=0; i<MISSION_COUNT && villager<VILLAGER_COUNT; i++) {
+        if(missions[i].type != M_VISIT)
+            data->visit[i] = villager_last_talk_day[villager++];
+    }
+
+    /* Unused prop slots retain bonds without changing the save format. */
+    villager = 0;
+    for(int a=0; a<AREA_COUNT && villager<VILLAGER_COUNT; a++) {
+        for(int i=prop_count[a]; i<PROP_MAX && villager<VILLAGER_COUNT; i++)
+            data->prop_taken[a][i] = (unsigned char)villager_bond[villager++];
+    }
 }
 
 int story_load_from(const SaveData *data)
@@ -1198,7 +1298,10 @@ int story_load_from(const SaveData *data)
 
     for(int i=0; i<MISSION_COUNT; i++) {
         mission_done[i] = mission_done[i] ? 1 : 0;
-        visit_mask[i] = visit_mask[i] & 7;
+        if(missions[i].type == M_VISIT)
+            visit_mask[i] = visit_mask[i] & 7;
+        else
+            visit_mask[i] = 0;
 
         if(collect_hits[i] < 0 || collect_hits[i] > missions[i].count)
             collect_hits[i] = 0;
@@ -1210,6 +1313,34 @@ int story_load_from(const SaveData *data)
 
         for(int i=0; i<prop_count[a] && i<PROP_MAX; i++)
             props[a][i].taken = data->prop_taken[a][i] ? 1 : 0;
+    }
+
+    memset(villager_bond, 0, sizeof(villager_bond));
+    int talker = 0;
+    for(int i=0; i<MISSION_COUNT && talker<VILLAGER_COUNT; i++) {
+        if(missions[i].type == M_VISIT)
+            continue;
+
+        int last_day = data->visit[i];
+        if(last_day < 0 || last_day > cur_day)
+            last_day = cur_day - 1;
+        villager_last_talk_day[talker++] = last_day;
+    }
+
+    if(story_unused_prop_slots() < VILLAGER_COUNT)
+        return 0;
+
+    int villager = 0;
+    for(int a=0; a<AREA_COUNT && villager<VILLAGER_COUNT; a++) {
+        for(int i=prop_count[a]; i<PROP_MAX && villager<VILLAGER_COUNT; i++) {
+            int bond = data->prop_taken[a][i];
+
+            if(bond > 4)
+                bond = 4;
+
+            villager_bond[villager] = bond;
+            villager++;
+        }
     }
 
     last_px = 0.0f;

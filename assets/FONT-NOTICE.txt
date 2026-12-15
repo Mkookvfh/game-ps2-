@@ -1,0 +1,13 @@
+The Thai bitmap glyphs in src/thai_font.h are generated from GNU FreeSerif.
+
+Copyright (C) 2002-2012 GNU FreeFont contributors
+Copyright (C) 2009-2012 Steve White <Stevan.White@gmail.com>
+
+FreeSerif is distributed under the GNU General Public License, version 3 or
+(at your option) any later version, with the GNU FreeFont Special Font
+Exception. The full license text is in GPL-3.txt. Upstream font source:
+https://savannah.gnu.org/projects/freefont/
+
+The font exception permits embedding the font or unaltered portions in a
+document without making that document subject to the GPL. The font bitmaps
+are generated at 14 pixels from the unmodified FreeSerif font.

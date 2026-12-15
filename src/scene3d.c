@@ -1,8 +1,8 @@
 /* =========================================
    MUEANG ISARA - VALLEY WALK
    A 2D side-view nature walk for PS2.
-   No enemies. Five valleys, twelve villagers
-   with daily schedules, eighteen missions,
+   No enemies. Seven valleys, sixteen villagers
+   with daily schedules, thirty-two tasks,
    and a sunrise ending.
    ========================================= */
 
@@ -19,6 +19,7 @@
 #include "story.h"
 #include "save.h"
 #include "sound.h"
+#include "text_layout.h"
 
 #define SCREEN_W 640.0f
 #define SCREEN_H 448.0f
@@ -191,12 +192,7 @@ static const Glyph *find_glyph(char c)
 
 static float text_width(const char *text, float scale)
 {
-    int len = (int)strlen(text);
-
-    if(len <= 0)
-        return 0.0f;
-
-    return (float)len * 6.0f * scale - scale;
+    return game_text_width(text, scale);
 }
 
 static void draw_text(
@@ -208,19 +204,73 @@ static void draw_text(
     u64 color
 ) {
     float cx = x;
+    const char *p = text;
 
-    for(int i=0; text[i] != '\0'; i++) {
-        const Glyph *g = find_glyph(text[i]);
+    while(*p != '\0') {
+        unsigned int cp = game_text_utf8_next(&p);
+
+        if(cp >= 0x80) {
+            const ThaiGlyph *g = game_text_thai_glyph(cp);
+
+            if(g != NULL) {
+                float baseline = y + 12.0f * scale;
+
+                for(int row=0; row<g->height; row++) {
+                    int col = 0;
+
+                    while(col < g->width) {
+                        int first;
+
+                        while(col < g->width &&
+                              !(g->rows[row] & (0x8000u >> col)))
+                            col++;
+
+                        if(col >= g->width)
+                            break;
+
+                        first = col;
+                        while(col < g->width &&
+                              (g->rows[row] & (0x8000u >> col)))
+                            col++;
+
+                        float gx = cx + ((float)g->left + (float)first) * scale;
+                        float gy = baseline - ((float)g->top - (float)row) * scale;
+
+                        rect(gs, gx, gy, cx + ((float)g->left + (float)col) * scale,
+                             gy + scale, color);
+                    }
+                }
+
+                cx += (float)g->advance * scale;
+                continue;
+            }
+
+            cp = '?';
+        }
+
+        const Glyph *g = find_glyph((char)cp);
 
         for(int row=0; row<7; row++) {
-            for(int col=0; col<5; col++) {
-                if(g->rows[row][col] != '#')
-                    continue;
+            int col = 0;
 
-                float gx = cx + (float)col * scale;
-                float gy = y + (float)row * scale;
+            while(col < 5) {
+                int first;
 
-                rect(gs, gx, gy, gx + scale, gy + scale, color);
+                while(col < 5 && g->rows[row][col] != '#')
+                    col++;
+
+                if(col >= 5)
+                    break;
+
+                first = col;
+                while(col < 5 && g->rows[row][col] == '#')
+                    col++;
+
+                float gx = cx + (float)first * scale;
+                float gy = y + 5.0f * scale + (float)row * scale;
+
+                rect(gs, gx, gy, cx + (float)col * scale,
+                     gy + scale, color);
             }
         }
 
@@ -240,7 +290,7 @@ static void draw_text_center(
     draw_text(gs, text, (SCREEN_W - w) * 0.5f, y, scale, color);
 }
 
-/* Word wrap: split at spaces into up to max_lines lines */
+/* Wrap at word boundaries, splitting long unbroken words at UTF-8 boundaries. */
 static int draw_text_wrap(
     GSGLOBAL *gs,
     const char *text,
@@ -251,59 +301,109 @@ static int draw_text_wrap(
     u64 color,
     int max_lines
 ) {
-    char word[64];
-    char linebuf[160];
-
-    int wi = 0;
+    char word[256];
+    char linebuf[384];
+    const char *p = text;
+    int lines = 0;
     int li = 0;
-    int lines = 1;
 
     linebuf[0] = '\0';
 
-    for(int i=0; ; i++) {
-        char c = text[i];
+    while(*p != '\0') {
+        const char *start;
+        size_t bytes;
 
-        if(c != ' ' && c != '\0' && wi < 63) {
-            word[wi++] = c;
-            continue;
+        while(*p == ' ' || *p == '\n')
+            p++;
+
+        if(*p == '\0')
+            break;
+
+        start = p;
+
+        while(*p != '\0' && *p != ' ' && *p != '\n')
+            game_text_utf8_next(&p);
+
+        bytes = (size_t)(p - start);
+
+        if(bytes >= sizeof(word))
+            bytes = sizeof(word) - 1;
+
+        memcpy(word, start, bytes);
+        word[bytes] = '\0';
+
+        if(text_width(word, scale) > max_w) {
+            const char *wp = word;
+
+            if(li > 0) {
+                draw_text(gs, linebuf, x,
+                          y + (float)lines * (16.0f * scale), scale, color);
+                lines++;
+                linebuf[0] = '\0';
+                li = 0;
+            }
+
+            while(*wp != '\0') {
+                const char *unit = wp;
+                char candidate[384];
+                size_t unit_bytes;
+
+                wp = game_text_grapheme_end(wp);
+                unit_bytes = (size_t)(wp - unit);
+                memcpy(candidate, linebuf, (size_t)li);
+                memcpy(candidate + li, unit, unit_bytes);
+                candidate[li + unit_bytes] = '\0';
+
+                if(li > 0 && text_width(candidate, scale) > max_w) {
+                    draw_text(gs, linebuf, x,
+                              y + (float)lines * (16.0f * scale), scale, color);
+                    lines++;
+                    if(lines >= max_lines)
+                        return lines;
+
+                    li = 0;
+                    linebuf[0] = '\0';
+                    memcpy(candidate, unit, unit_bytes);
+                    candidate[unit_bytes] = '\0';
+                }
+
+                li = (int)strlen(candidate);
+                memcpy(linebuf, candidate, (size_t)li + 1);
+            }
         }
-
-        word[wi] = '\0';
-
-        if(wi > 0) {
-            char test[240];
+        else {
+            char candidate[384];
 
             if(li == 0)
-                snprintf(test, sizeof(test), "%s", word);
+                snprintf(candidate, sizeof(candidate), "%s", word);
             else
-                snprintf(test, sizeof(test), "%s %s", linebuf, word);
+                snprintf(candidate, sizeof(candidate), "%s %s", linebuf, word);
 
-            if(text_width(test, scale) > max_w && li > 0) {
-                draw_text(gs, linebuf, x, y + (float)(lines - 1) * (9.0f * scale),
-                          scale, color);
+            if(li > 0 && text_width(candidate, scale) > max_w) {
+                draw_text(gs, linebuf, x,
+                          y + (float)lines * (16.0f * scale), scale, color);
                 lines++;
-
-                if(lines > max_lines)
+                if(lines >= max_lines)
                     return lines;
 
                 snprintf(linebuf, sizeof(linebuf), "%s", word);
                 li = (int)strlen(linebuf);
             }
             else {
-                snprintf(linebuf, sizeof(linebuf), "%s", test);
+                snprintf(linebuf, sizeof(linebuf), "%s", candidate);
                 li = (int)strlen(linebuf);
             }
-
-            wi = 0;
         }
 
-        if(c == '\0')
-            break;
+        if(lines >= max_lines)
+            return lines;
     }
 
-    if(li > 0 && lines <= max_lines)
-        draw_text(gs, linebuf, x, y + (float)(lines - 1) * (9.0f * scale),
+    if(li > 0 && lines < max_lines) {
+        draw_text(gs, linebuf, x, y + (float)lines * (16.0f * scale),
                   scale, color);
+        lines++;
+    }
 
     return lines;
 }
@@ -1757,12 +1857,12 @@ static int do_save(int quiet)
         return ok;
 
     if(ok) {
-        story_notice_set("SAVED TO MEMORY CARD");
+        story_notice_set("บันทึกลงเมมโมรีการ์ดแล้ว");
         rumble_pulse(1, 120, 10);
         sound_play(SFX_SAVE_OK);
     }
     else {
-        story_notice_set("SAVE FAILED - CHECK CARD IN PORT 1");
+        story_notice_set("บันทึกไม่สำเร็จ ตรวจสอบการ์ดช่อง 1");
         rumble_pulse(1, 220, 24);
         sound_play(SFX_SAVE_FAIL);
     }
@@ -1797,7 +1897,7 @@ static int do_load(void)
     game_state = GAME_PLAY;
     hint_timer = 120.0f;
 
-    story_notice_set("WALK LOADED FROM CARD");
+    story_notice_set("โหลดการเดินทางจากการ์ดแล้ว");
 
     printf("[Valley Walk] Loaded from card\n");
 
@@ -1808,10 +1908,10 @@ static void new_walk(void)
 {
     reset_game();
     game_state = GAME_PLAY;
-    story_notice_set("NEW WALK");
+    story_notice_set("เริ่มการเดินทางใหม่");
 }
 
-/* The title has four rows: CONTINUE, NEW WALK, SOUND, RUMBLE. */
+/* The title has four rows: continue, new walk, sound and rumble. */
 static void title_toggle(int row)
 {
     if(row == 2) {
@@ -1935,12 +2035,17 @@ static void update_player(InputFrame in)
         step_timer = 8;
     }
 
-    /* Talk, pick up, read a gate */
+    /* Talk, pick up or read a gate. */
     if(talk_pressed && game_state == GAME_PLAY) {
-        story_interact();
+        if(story_dialog_active()) {
+            story_dialog_clear();
+        }
+        else {
+            story_interact();
 
-        if(story_take_pickup_flag())
-            sound_play(SFX_PICKUP);
+            if(story_take_pickup_flag())
+                sound_play(SFX_PICKUP);
+        }
     }
 
     /* Area gates at both ends of the trail */
@@ -2051,7 +2156,7 @@ static void update_state(void)
         up_prev = in.up;
         down_prev = in.down;
 
-        /* Left and right change the two options */
+        /* Left and right change the two options. */
         if(in.move != 0 && move_prev == 0 && title_choice >= 2)
             title_toggle(title_choice);
 
@@ -2142,28 +2247,28 @@ static void draw_hud(GSGLOBAL *gs)
 
     /* Area and clock */
     panel_box(gs, 14.0f, 14.0f, 372.0f, 76.0f);
-    draw_text(gs, story_area_info(cur_area)->name, 26.0f, 22.0f, 2.0f, white);
+    draw_text(gs, story_area_info(cur_area)->name, 26.0f, 22.0f, 1.8f, white);
     draw_text(gs, story_time_text(), 26.0f, 50.0f, 1.5f, soft);
 
     unsigned int secs = play_frames / 60u;
 
-    snprintf(buf, sizeof(buf), "PLAY %u:%02u", secs / 60u, secs % 60u);
+    snprintf(buf, sizeof(buf), "เล่น %u:%02u", secs / 60u, secs % 60u);
     draw_text(gs, buf, 252.0f, 50.0f, 1.5f, dim);
 
     /* Quest panel */
     panel_box(gs, 384.0f, 14.0f, 626.0f, 182.0f);
 
-    snprintf(buf, sizeof(buf), "TASK %d OF %d",
+    snprintf(buf, sizeof(buf), "ภารกิจ %d จาก %d",
              story_done_count() + (story_ending_active() ? 0 : 1),
              story_total_count());
 
     draw_text(gs, buf, 396.0f, 22.0f, 1.5f, gold);
     draw_text(gs, story_quest_area(), 396.0f, 40.0f, 1.5f, dim);
 
-    draw_text_wrap(gs, story_quest_title(), 396.0f, 60.0f, 1.5f,
-                   214.0f, white, 1);
-    draw_text_wrap(gs, story_quest_hint(), 396.0f, 82.0f, 1.25f,
-                   214.0f, soft, 4);
+    draw_text_wrap(gs, story_quest_title(), 396.0f, 59.0f, 1.15f,
+                   214.0f, white, 2);
+    draw_text_wrap(gs, story_quest_hint(), 396.0f, 100.0f, 1.0f,
+                   214.0f, soft, 3);
 
     /* Progress dots for collect and visit tasks */
     int need = story_quest_need();
@@ -2180,40 +2285,40 @@ static void draw_hud(GSGLOBAL *gs)
 
     /* Controls */
     panel_box(gs, 14.0f, 396.0f, 626.0f, 438.0f);
-    draw_text(gs, "D-PAD WALK   CROSS JUMP   R1 RUN",
-              26.0f, 404.0f, 1.4f, soft);
-    draw_text(gs, "CIRCLE TALK   L1 REST   START SAVE   SELECT JOURNAL",
-              26.0f, 420.0f, 1.4f, soft);
+    draw_text(gs, "เดิน ปุ่มทิศทาง/สติ๊กซ้าย   วิ่ง R1   กระโดด กากบาท",
+              26.0f, 400.0f, 1.0f, soft);
+    draw_text(gs, "คุย/เก็บ/ปิด วงกลม   พัก L1   เซฟ ปุ่มเริ่ม   สมุด ปุ่มเลือก",
+              26.0f, 418.0f, 1.0f, soft);
 
     /* Start hint */
     if(hint_timer > 0.0f && game_state == GAME_PLAY) {
         panel_box(gs, 130.0f, 236.0f, 510.0f, 292.0f);
-        draw_text_center(gs, "VALLEY WALK", 246.0f, 2.5f, gold);
-        draw_text_center(gs, "FIND THE GLOWING GATES", 274.0f, 1.5f, white);
+        draw_text_center(gs, "เดินสำรวจหุบเขา", 246.0f, 2.0f, gold);
+        draw_text_center(gs, "ตามหาประตูเรืองแสง", 276.0f, 1.25f, white);
     }
 
     /* Dialog */
     if(story_dialog_active()) {
         panel_box(gs, 40.0f, 320.0f, 600.0f, 392.0f);
         rect(gs, 40.0f, 320.0f, 600.0f, 324.0f, gold);
-        draw_text_wrap(gs, story_dialog(), 56.0f, 334.0f, 1.6f, 520.0f, white, 3);
-        draw_text(gs, "CIRCLE TO CLOSE", 460.0f, 376.0f, 1.0f, dim);
+        draw_text_wrap(gs, story_dialog(), 56.0f, 331.0f, 1.15f, 520.0f, white, 2);
+        draw_text(gs, "กดวงกลมเพื่อปิด", 468.0f, 372.0f, 0.9f, dim);
     }
 
     /* Quest notice */
     if(story_notice_active() && !story_ending_active()) {
-        float w = text_width(story_notice(), 1.6f);
+        float w = text_width(story_notice(), 1.25f);
 
-        rect(gs, (SCREEN_W - w) * 0.5f - 16.0f, 186.0f,
-             (SCREEN_W + w) * 0.5f + 16.0f, 220.0f, rgbs(10, 16, 14, 0x76));
+        rect(gs, (SCREEN_W - w) * 0.5f - 16.0f, 184.0f,
+             (SCREEN_W + w) * 0.5f + 16.0f, 222.0f, rgbs(10, 16, 14, 0x76));
 
-        draw_text_center(gs, story_notice(), 196.0f, 1.6f, gold);
+        draw_text_center(gs, story_notice(), 190.0f, 1.25f, gold);
     }
 
     /* Locked trail */
     if(gate_locked_flash > 0) {
         rect(gs, 140.0f, 186.0f, 500.0f, 226.0f, rgbs(10, 16, 14, 0x76));
-        draw_text_center(gs, "TRAIL LOCKED. FINISH THE TASK", 196.0f, 1.5f,
+        draw_text_center(gs, "ทางยังปิดอยู่ ทำภารกิจให้สำเร็จ", 196.0f, 1.1f,
                          rgbs(236, 152, 120, 0x80));
     }
 
@@ -2225,8 +2330,8 @@ static void draw_hud(GSGLOBAL *gs)
         rect(gs, 0.0f, 440.0f, SCREEN_W, 448.0f, red);
         panel_box(gs, 90.0f, 150.0f, 550.0f, 250.0f);
 
-        draw_text_center(gs, "CAUGHT BY THE RIVER", 172.0f, 3.0f, red);
-        draw_text_center(gs, "STAY ON THE TRAIL", 216.0f, 2.0f, white);
+        draw_text_center(gs, "ถูกกระแสน้ำพัด", 172.0f, 2.5f, red);
+        draw_text_center(gs, "เดินกลับขึ้นทาง", 216.0f, 1.75f, white);
     }
 }
 
@@ -2253,17 +2358,20 @@ static void draw_journal(GSGLOBAL *gs)
 
     /* Header */
     panel_box(gs, 14.0f, 14.0f, 626.0f, 96.0f);
-    draw_text(gs, "FIELD JOURNAL", 28.0f, 22.0f, 2.2f, gold);
+    draw_text(gs, "บันทึกการเดินทาง", 28.0f, 22.0f, 1.8f, gold);
 
     unsigned int secs = play_frames / 60u;
 
-    snprintf(buf, sizeof(buf), "PLAY %u:%02u", secs / 60u, secs % 60u);
-    draw_text(gs, buf, 340.0f, 24.0f, 1.6f, soft);
-    draw_text(gs, story_time_text(), 340.0f, 46.0f, 1.5f, soft);
+    snprintf(buf, sizeof(buf), "เล่น %u:%02u", secs / 60u, secs % 60u);
+    draw_text(gs, buf, 340.0f, 20.0f, 1.15f, soft);
+    draw_text(gs, story_time_text(), 340.0f, 38.0f, 1.0f, soft);
 
-    snprintf(buf, sizeof(buf), "TASKS %d OF %d", story_done_count(),
+    snprintf(buf, sizeof(buf), "ภารกิจ %d จาก %d", story_done_count(),
              story_total_count());
-    draw_text(gs, buf, 340.0f, 68.0f, 1.5f, gold);
+    draw_text(gs, buf, 340.0f, 56.0f, 1.0f, gold);
+    snprintf(buf, sizeof(buf), "รู้จักแล้ว %d/16 คน",
+             story_villager_bonded_count());
+    draw_text(gs, buf, 340.0f, 74.0f, 1.0f, soft);
 
     /* Valleys */
     panel_box(gs, 14.0f, 106.0f, 300.0f, 386.0f);
@@ -2278,17 +2386,17 @@ static void draw_journal(GSGLOBAL *gs)
         snprintf(buf, sizeof(buf), "%d %s", i + 1, story_area_info(i)->name);
         draw_text(gs, buf, 32.0f, y, 1.4f, open ? white : dim);
 
-        snprintf(buf, sizeof(buf), "%d OF %d",
+        snprintf(buf, sizeof(buf), "%d/%d",
                  story_area_task_done(i), story_area_task_total(i));
-        draw_text(gs, buf, 196.0f, y, 1.2f, soft);
+        draw_text(gs, buf, 202.0f, y, 1.0f, soft);
 
-        draw_text(gs, open ? "OPEN" : "LOCKED", 246.0f, y, 1.2f,
+        draw_text(gs, open ? "เปิด" : "ปิด", 252.0f, y, 1.0f,
                   open ? open_c : shut_c);
     }
 
     /* Trail map */
     panel_box(gs, 312.0f, 106.0f, 626.0f, 250.0f);
-    draw_text(gs, "THE TRAIL", 326.0f, 116.0f, 1.5f, gold);
+    draw_text(gs, "เส้นทาง", 326.0f, 116.0f, 1.25f, gold);
 
     float total = 0.0f;
 
@@ -2317,20 +2425,20 @@ static void draw_journal(GSGLOBAL *gs)
         float mx = 330.0f + (walk / total) * span;
 
         rect(gs, mx - 3.0f, 162.0f, mx + 3.0f, 196.0f, gold);
-        draw_text(gs, "YOU", mx - 11.0f, 200.0f, 1.0f, gold);
+        draw_text(gs, "เจ้า", mx - 11.0f, 200.0f, 0.9f, gold);
     }
 
-    draw_text(gs, "LEFT TO RIGHT: THE SEVEN VALLEYS", 326.0f, 226.0f, 1.1f, dim);
+    draw_text(gs, "เรียงจากซ้ายไปขวา: เจ็ดหุบเขา", 326.0f, 226.0f, 0.9f, dim);
 
     /* Current task */
     panel_box(gs, 312.0f, 260.0f, 626.0f, 386.0f);
-    draw_text(gs, "NOW", 326.0f, 268.0f, 1.3f, dim);
-    draw_text_wrap(gs, story_quest_title(), 326.0f, 286.0f, 1.6f, 282.0f, white, 2);
-    draw_text_wrap(gs, story_quest_hint(), 326.0f, 322.0f, 1.3f, 282.0f, soft, 3);
+    draw_text(gs, "ภารกิจปัจจุบัน", 326.0f, 266.0f, 1.0f, dim);
+    draw_text_wrap(gs, story_quest_title(), 326.0f, 286.0f, 1.15f, 282.0f, white, 2);
+    draw_text_wrap(gs, story_quest_hint(), 326.0f, 323.0f, 0.95f, 282.0f, soft, 3);
 
     /* Footer */
     panel_box(gs, 14.0f, 396.0f, 626.0f, 436.0f);
-    draw_text(gs, "SELECT OR CROSS TO CLOSE", 26.0f, 406.0f, 1.4f, soft);
+    draw_text(gs, "กดปุ่มเลือกหรือกากบาทเพื่อปิด", 26.0f, 406.0f, 1.0f, soft);
 }
 
 static void draw_title(GSGLOBAL *gs)
@@ -2339,47 +2447,47 @@ static void draw_title(GSGLOBAL *gs)
     const u64 white = rgbs(248, 248, 244, 0x80);
     const u64 soft = rgbs(206, 220, 206, 0x80);
     const u64 dim = rgbs(150, 168, 152, 0x80);
-    char buf[64];
+    char buf[128];
 
     rect(gs, 0.0f, 0.0f, SCREEN_W, SCREEN_H, rgbs(8, 14, 22, 0x48));
     panel_box(gs, 80.0f, 76.0f, 560.0f, 420.0f);
 
-    draw_text_center(gs, "MUEANG ISARA", 100.0f, 4.0f, gold);
-    draw_text_center(gs, "VALLEY WALK", 156.0f, 2.0f, white);
-    draw_text_center(gs, "SEVEN VALLEYS - SIXTEEN VILLAGERS - THIRTY TWO TASKS",
-                     188.0f, 1.2f, soft);
+    draw_text_center(gs, "เมืองอิสระ", 100.0f, 3.5f, gold);
+    draw_text_center(gs, "เดินสำรวจหุบเขา", 156.0f, 1.8f, white);
+    draw_text_center(gs, "7 หุบเขา   ชาวบ้าน 16 คน   32 ภารกิจ",
+                     188.0f, 1.0f, soft);
 
     if(title_has_save) {
         unsigned int secs = boot_save.play_frames / 60u;
 
-        snprintf(buf, sizeof(buf), "CONTINUE  DAY %d  %02d:%02d  PLAY %u:%02u",
+        snprintf(buf, sizeof(buf), "เดินต่อ วันที่ %d  %02d:%02d  เล่น %u:%02u",
                  boot_save.day, boot_save.minutes / 60,
                  boot_save.minutes % 60, secs / 60u, secs % 60u);
 
-        draw_text_center(gs, buf, 216.0f, 1.5f,
+        draw_text_center(gs, buf, 216.0f, 1.1f,
                          title_choice == 0 ? gold : dim);
     }
     else {
-        draw_text_center(gs, "NO SAVE ON THE CARD YET", 216.0f, 1.2f, dim);
+        draw_text_center(gs, "ยังไม่มีข้อมูลบันทึก", 216.0f, 1.1f, dim);
     }
 
     if(boot_save_state == SAVE_STATE_BROKEN) {
-        draw_text_center(gs, "SAVE FILE DAMAGED - A NEW WALK REPLACES IT",
-                         240.0f, 1.2f, rgbs(238, 158, 128, 0x80));
+        draw_text_center(gs, "ไฟล์บันทึกเสีย เริ่มการเดินทางใหม่",
+                         240.0f, 1.0f, rgbs(238, 158, 128, 0x80));
     }
 
-    draw_text_center(gs, "NEW WALK", 268.0f, 1.5f,
+    draw_text_center(gs, "เริ่มการเดินทางใหม่", 268.0f, 1.2f,
                      title_choice == 1 ? gold : dim);
 
-    draw_text_center(gs, opt_sound ? "SOUND  ON" : "SOUND  OFF",
-                     302.0f, 1.5f, title_choice == 2 ? gold : dim);
-    draw_text_center(gs, opt_rumble ? "RUMBLE  ON" : "RUMBLE  OFF",
-                     328.0f, 1.5f, title_choice == 3 ? gold : dim);
+    draw_text_center(gs, opt_sound ? "เสียง  เปิด" : "เสียง  ปิด",
+                     302.0f, 1.2f, title_choice == 2 ? gold : dim);
+    draw_text_center(gs, opt_rumble ? "สั่น  เปิด" : "สั่น  ปิด",
+                     328.0f, 1.2f, title_choice == 3 ? gold : dim);
 
-    draw_text_center(gs, "UP AND DOWN TO CHOOSE - LEFT AND RIGHT TO CHANGE",
-                     360.0f, 1.1f, soft);
-    draw_text_center(gs, "MEMORY CARD IN PORT 1 - SLOT 1", 382.0f, 1.1f, dim);
-    draw_text_center(gs, "PRESS CROSS", 400.0f, 1.4f, white);
+    draw_text_center(gs, "ขึ้น/ลง เลือก   ซ้าย/ขวา ปรับค่า",
+                     360.0f, 1.0f, soft);
+    draw_text_center(gs, "เมมโมรีการ์ด พอร์ต 1 ช่อง 1", 382.0f, 1.0f, dim);
+    draw_text_center(gs, "กดกากบาท", 400.0f, 1.1f, white);
 }
 
 static void draw_ending(GSGLOBAL *gs)
@@ -2397,18 +2505,19 @@ static void draw_ending(GSGLOBAL *gs)
              rgbs(255, 214, 150, (int)(0x06 + 0x02 * (float)i)));
     }
 
-    draw_text_center(gs, story_ending_line(0), 110.0f, 3.0f, gold);
+    draw_text_center(gs, story_ending_line(0), 96.0f, 2.5f, gold);
 
     for(int i=1; i<6; i++) {
         if(story_ending_line(i)[0] == '\0')
             continue;
 
-        draw_text_center(gs, story_ending_line(i), 170.0f + (float)(i-1) * 22.0f,
-                         1.6f, (i < 4) ? white : soft);
+        draw_text_wrap(gs, story_ending_line(i), 70.0f,
+                       154.0f + (float)(i-1) * 30.0f,
+                       1.15f, 500.0f, (i < 4) ? white : soft, 1);
     }
 
     rect(gs, 200.0f, 320.0f, 440.0f, 352.0f, rgbs(20, 28, 24, 0x60));
-    draw_text_center(gs, story_ending_line(7), 332.0f, 1.5f, gold);
+    draw_text_center(gs, story_ending_line(7), 330.0f, 1.1f, gold);
 }
 
 /* =========================================
