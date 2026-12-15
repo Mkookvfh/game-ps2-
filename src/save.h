@@ -30,9 +30,10 @@ typedef struct {
     int seen_ending;
 
     int done[MISSION_COUNT];
-    int visit[MISSION_COUNT];
+    int visit[MISSION_COUNT]; /* Non-visit tasks also retain villagers' last-talk day. */
     int collect[MISSION_COUNT];
     int landmark[AREA_COUNT][AREA_VIEWS];
+    /* Unused prop slots store relationship levels without changing the format. */
     unsigned char prop_taken[AREA_COUNT][PROP_MAX];
 
     /* Options, kept in the save so the card remembers them */

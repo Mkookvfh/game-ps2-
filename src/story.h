@@ -67,6 +67,8 @@ const char *story_time_text(void);
 void story_rest(int frames);
 
 int story_villager(int index, VillagerPose *out);
+int story_villager_bond(int index);
+int story_villager_bonded_count(void);
 
 int story_landmark_x(int area, int index);
 int story_landmark_done(int area, int index);

@@ -12,6 +12,8 @@ EE_LIBS += -lgskit -ldmakit -lpad -lmc -laudsrv -lm -lkernel
 
 all: $(EE_BIN)
 
+src/scene3d.o: src/text_layout.h src/thai_font.h
+
 # audsrv.irx travels inside the ELF, so the game needs no extra file.
 src/audsrv_irx.c: $(PS2SDK)/iop/irx/audsrv.irx
 	$(PS2SDK)/bin/bin2c $< $@ audsrv_irx

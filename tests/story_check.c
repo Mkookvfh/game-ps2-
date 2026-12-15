@@ -15,6 +15,7 @@
 
 #include "story.h"
 #include "save.h"
+#include "text_layout.h"
 
 /* Strip static so the check can look inside story.c */
 #define static
@@ -343,11 +344,132 @@ static void check_content(void)
 
     printf("  tasks: %d  areas: %d  villagers: %d\n",
            MISSION_COUNT, AREA_COUNT, VILLAGER_COUNT);
+
+    int missing = 0;
+    for(int a=0; a<AREA_COUNT; a++) {
+        const char *p = areas[a].name;
+        while(*p != '\0') {
+            unsigned int cp = game_text_utf8_next(&p);
+            if(cp >= 0x80 && game_text_thai_glyph(cp) == NULL)
+                missing++;
+        }
+    }
+
+    for(int i=0; i<MISSION_COUNT; i++) {
+        const char *texts[] = {missions[i].title, missions[i].hint};
+        for(int t=0; t<2; t++) {
+            const char *p = texts[t];
+            while(*p != '\0') {
+                unsigned int cp = game_text_utf8_next(&p);
+                if(cp >= 0x80 && game_text_thai_glyph(cp) == NULL)
+                    missing++;
+            }
+        }
+    }
+
+    for(int i=0; i<VILLAGER_COUNT; i++) {
+        const Villager *v = &villagers[i];
+        const char *texts[9] = {
+            v->name, v->greet[0], v->greet[1], v->greet[2],
+            v->bonded[0], v->bonded[1],
+            v->slot[0].act, v->slot[1].act, v->slot[2].act
+        };
+        for(int t=0; t<9; t++) {
+            const char *p = texts[t];
+            while(*p != '\0') {
+                unsigned int cp = game_text_utf8_next(&p);
+                if(cp >= 0x80 && game_text_thai_glyph(cp) == NULL)
+                    missing++;
+            }
+        }
+    }
+
+    for(int i=0; i<8; i++) {
+        const char *p = ending_lines[i];
+        while(*p != '\0') {
+            unsigned int cp = game_text_utf8_next(&p);
+            if(cp >= 0x80 && game_text_thai_glyph(cp) == NULL)
+                missing++;
+        }
+    }
+
+    if(missing != 0) {
+        printf("FAIL: %d in-game Thai characters have no bitmap\n", missing);
+        fails++;
+    }
+    else {
+        printf("  all story, area and villager text has glyph coverage\n");
+    }
+}
+
+static void check_bonds(void)
+{
+    SaveData data;
+    int empty_slots = 0;
+
+    printf("\nVillager relationships\n");
+    story_init();
+
+    for(int a=0; a<AREA_COUNT; a++)
+        empty_slots += PROP_MAX - prop_count[a];
+
+    if(empty_slots < VILLAGER_COUNT) {
+        printf("FAIL: not enough unused save slots for bonds\n");
+        fails++;
+        return;
+    }
+
+    cur_area = 0;
+    cur_day = 1;
+    cur_minutes = 7 * 60;
+    last_px = 420.0f;
+    last_py = 400.0f;
+    last_ground = 1;
+
+    story_interact();
+    if(story_villager_bond(0) != 1)
+        fails++;
+    story_interact();
+    if(story_villager_bond(0) != 1)
+        fails++;
+
+    cur_day = 2;
+    story_interact();
+    if(story_villager_bond(0) != 2) {
+        printf("FAIL: talking repeatedly in one day must not farm bond\n");
+        fails++;
+    }
+
+    story_save_to(&data);
+    story_init();
+    if(!story_load_from(&data) || story_villager_bond(0) != 2) {
+        printf("FAIL: villager bond did not survive a save round trip\n");
+        fails++;
+    }
+    else {
+        last_px = 420.0f;
+        story_interact();
+        if(story_villager_bond(0) != 2) {
+            printf("FAIL: save/load allowed a second bond in the same day\n");
+            fails++;
+        }
+
+        cur_day = 3;
+        story_interact();
+        if(story_villager_bond(0) != 3) {
+            printf("FAIL: bond did not grow on a later day after loading\n");
+            fails++;
+        }
+        else {
+            printf("  daily bond limit and relationship progress survive save/load\n");
+        }
+    }
 }
 
 int main(void)
 {
     check_content();
+    check_bonds();
 
     printf("\nFull walk (run speed 4 px/frame, L1 rest while waiting)\n");
 
