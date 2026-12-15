@@ -64,6 +64,8 @@ int story_area_open(int index);
 int story_minutes(void);
 int story_day(void);
 const char *story_time_text(void);
+/* Hold L1: one call a frame passes time at one game minute a frame.
+   Day rollover, prop regrowth and the save flag still run as usual. */
 void story_rest(int frames);
 
 int story_villager(int index, VillagerPose *out);

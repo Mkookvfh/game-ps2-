@@ -34,6 +34,15 @@ static void tick1(void)
     frames++;
 }
 
+/* One real frame with L1 held: rest first, then the normal tick,
+   as the game loop does it. */
+static void rest1(void)
+{
+    story_rest(1);
+    tick1();
+    idle_frames++;
+}
+
 static void go_to(int target_area, float tx)
 {
     int guard = 400000;
@@ -73,12 +82,8 @@ static void wait_hour(int from, int to)
 {
     int guard = 400000;
 
-    while((hour_now() < from || hour_now() >= to) && guard-- > 0) {
-        tick1();
-        story_rest(1);
-        frames++;
-        idle_frames++;
-    }
+    while((hour_now() < from || hour_now() >= to) && guard-- > 0)
+        rest1();
 }
 
 static int prop_left(int area, int kind, int any)
@@ -138,10 +143,7 @@ static void walk_missions(void)
 
                 if(idx < 0) {
                     /* Wait for a new day: the props grow back */
-                    tick1();
-                    story_rest(1);
-                    frames++;
-                    idle_frames++;
+                    rest1();
                     continue;
                 }
 
@@ -183,10 +185,7 @@ static void walk_missions(void)
                    hour_now() >= m->from && hour_now() < m->to)
                     break;
 
-                tick1();
-                story_rest(1);
-                frames++;
-                idle_frames++;
+                rest1();
             }
 
             story_interact();
@@ -195,12 +194,8 @@ static void walk_missions(void)
         /* The task may finish on the next frame, not this one */
         int settle = 400;
 
-        while(story_done_count() == before && settle-- > 0) {
-            tick1();
-            story_rest(1);
-            frames++;
-            idle_frames++;
-        }
+        while(story_done_count() == before && settle-- > 0)
+            rest1();
 
         if(story_done_count() == before) {
             story_interact();
@@ -345,6 +340,169 @@ static void check_content(void)
            MISSION_COUNT, AREA_COUNT, VILLAGER_COUNT);
 }
 
+static void fast_frame(void)
+{
+    story_rest(1);
+    story_tick(px_now, 400.0f, 1, area_now, 0);
+}
+
+static void check_fast_wait(void)
+{
+    printf("\nFast wait with L1\n");
+
+    if(SAVE_VERSION != 3u) {
+        printf("  FAIL save version changed; old cards would not load\n");
+        fails++;
+    }
+    else {
+        printf("  ok   save version stays 3, old cards still load\n");
+    }
+
+    /* One rest frame is one game minute: 60 frames is one game hour */
+    story_init();
+    px_now = 90.0f;
+    area_now = 0;
+
+    int min0 = story_minutes();
+
+    for(int i=0; i<60; i++)
+        fast_frame();
+
+    if(story_minutes() != min0 + 60) {
+        printf("  FAIL 60 rest frames moved %d minutes, expected 60\n",
+               story_minutes() - min0);
+        fails++;
+    }
+    else {
+        printf("  ok   60 rest frames pass one game hour (1 minute a frame)\n");
+    }
+
+    /* Normal frames keep their old speed: 40 frames is one minute */
+    story_init();
+
+    int normal0 = story_minutes();
+
+    for(int i=0; i<40; i++)
+        tick1();
+
+    if(story_minutes() != normal0 + 1) {
+        printf("  FAIL normal time changed: 40 frames moved %d minutes\n",
+               story_minutes() - normal0);
+        fails++;
+    }
+    else {
+        printf("  ok   normal time is unchanged (40 frames = 1 minute)\n");
+    }
+
+    /* A fast wait across midnight rolls the day, regrows props and
+       asks for a save, then saves and loads that state unchanged */
+    story_init();
+    cur_minutes = 23 * 60 + 58;
+    time_acc = 0.0f;
+    cur_day = 4;
+    props[0][0].taken = 1;
+    story_take_save_flag();
+
+    for(int i=0; i<3; i++)
+        fast_frame();
+
+    if(story_day() != 5 || story_minutes() != 1 ||
+       props[0][0].taken != 0 || !story_take_save_flag()) {
+        printf("  FAIL midnight rollover during fast wait: day %d time %02d:%02d taken %d\n",
+               story_day(), story_minutes() / 60, story_minutes() % 60,
+               props[0][0].taken);
+        fails++;
+    }
+    else {
+        printf("  ok   fast wait rolls the day, regrows props and sets the save flag\n");
+    }
+
+    SaveData wait_save;
+    SaveData wait_back;
+
+    story_save_to(&wait_save);
+    wait_save.player_x = px_now;
+    wait_save.player_facing = 1;
+    wait_save.play_frames = 1234u;
+    wait_save.walks = 1;
+    wait_save.sound_on = 1;
+    wait_save.rumble_on = 1;
+
+    if(!save_write(&wait_save) || !save_read(&wait_back) ||
+       !story_load_from(&wait_back) || story_day() != 5 ||
+       story_minutes() != 1) {
+        printf("  FAIL save after fast wait does not come back\n");
+        fails++;
+    }
+    else {
+        printf("  ok   day and clock after a fast wait save and load\n");
+    }
+
+    /* A talk task: hold L1 from 04:00 to the start of YAI's 06-10
+       window, then talk. The window must not be skipped. */
+    story_init();
+
+    for(int i=0; i<MISSION_COUNT; i++)
+        mission_done[i] = 0;
+
+    mission_done[0] = 1;
+    active_mission = 1;
+    cur_area = 0;
+    area_now = 0;
+    px_now = 420.0f;
+    cur_minutes = 4 * 60;
+    time_acc = 0.0f;
+    last_px = px_now;
+    story_interact();
+
+    int talk_guard = 600;
+
+    while(hour_now() < 6 && talk_guard-- > 0)
+        fast_frame();
+
+    story_interact();
+
+    if(!mission_done[1] || hour_now() != 6) {
+        printf("  FAIL fast wait skipped the talk window: hour %d done %d\n",
+               hour_now(), mission_done[1]);
+        fails++;
+    }
+    else {
+        printf("  ok   fast wait reaches a talk hour without skipping it\n");
+    }
+
+    /* A night task completes by itself during fast wait, inside its
+       20-23 window and not after it. */
+    story_init();
+
+    for(int i=0; i<MISSION_COUNT; i++)
+        mission_done[i] = 0;
+
+    for(int i=0; i<24; i++)
+        mission_done[i] = 1;
+
+    active_mission = 24;
+    cur_area = 1;
+    area_now = 1;
+    px_now = 600.0f;
+    cur_minutes = 19 * 60 + 30;
+    time_acc = 0.0f;
+
+    int night_guard = 600;
+
+    while(!mission_done[24] && night_guard-- > 0)
+        fast_frame();
+
+    if(!mission_done[24] || hour_now() < 20 || hour_now() >= 23) {
+        printf("  FAIL fast wait missed the night window: hour %d done %d\n",
+               hour_now(), mission_done[24]);
+        fails++;
+    }
+    else {
+        printf("  ok   fast wait completes a night task inside its window\n");
+    }
+}
+
 int main(void)
 {
     check_content();
@@ -431,6 +589,8 @@ int main(void)
         printf("FAIL: a save with a bad area was accepted\n");
         fails++;
     }
+
+    check_fast_wait();
 
     printf("\n%s\n", fails ? "CHECKS FAILED" : "ALL CHECKS PASS");
 

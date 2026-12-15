@@ -442,6 +442,12 @@ static const Mission missions[MISSION_COUNT] = {
    STATE
    ========================================= */
 
+/* One game minute is 40 time units. A normal frame adds 1 unit.
+   A rest frame adds 39 more, so holding L1 adds one full game
+   minute a frame: at 60 frames a second, one game hour a second. */
+#define TIME_UNITS_PER_MINUTE 40.0f
+#define REST_UNITS_PER_FRAME  39.0f
+
 static int cur_area = 0;
 static int cur_minutes = 6 * 60;
 static int cur_day = 1;
@@ -696,11 +702,16 @@ const char *story_time_text(void)
 
 void story_rest(int frames)
 {
-    /* L1: sit and let the hours pass faster */
-    time_acc += (float)frames * 0.9f;
+    /* L1 held: pass the hours fast, in whole minutes, so villager
+       hours, quest windows, day rollover and prop regrowth all stay
+       in step with the normal clock. */
+    if(frames <= 0)
+        return;
 
-    while(time_acc >= 40.0f) {
-        time_acc -= 40.0f;
+    time_acc += (float)frames * REST_UNITS_PER_FRAME;
+
+    while(time_acc >= TIME_UNITS_PER_MINUTE) {
+        time_acc -= TIME_UNITS_PER_MINUTE;
         add_minutes(1);
     }
 }
@@ -967,7 +978,7 @@ int story_interact(void)
                 complete_mission();
             }
             else {
-                set_notice("WRONG HOUR. REST WITH L1 AND WAIT");
+                set_notice("WRONG HOUR. HOLD L1 TO WAIT FAST");
             }
         }
 
@@ -1056,8 +1067,8 @@ void story_tick(float px, float py, int on_ground, int area, int near_gate)
     /* Time: one game minute every 40 frames */
     time_acc += 1.0f;
 
-    while(time_acc >= 40.0f) {
-        time_acc -= 40.0f;
+    while(time_acc >= TIME_UNITS_PER_MINUTE) {
+        time_acc -= TIME_UNITS_PER_MINUTE;
         add_minutes(1);
     }
 

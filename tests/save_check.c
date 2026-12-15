@@ -73,6 +73,9 @@ int main(void)
 
     printf("Save file checks\n");
 
+    check(SAVE_VERSION == 3u,
+          "save version stays 3, so old cards still load");
+
     save_test_no_card(0);
     save_test_card_full(0);
     clean_card();

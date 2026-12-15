@@ -341,6 +341,9 @@ static int move_prev = 0;
 /* Frames until the next footstep */
 static int step_timer = 0;
 
+/* Set while L1 is held in play: the HUD shows the fast wait badge */
+static int resting_now = 0;
+
 /* Set when a card write failed: autosave stops until START tries again. */
 static int save_broken = 0;
 static int pending_save = 0;
@@ -1698,6 +1701,7 @@ static void reset_game(void)
 
     play_frames = 0;
     autosave_timer = 0;
+    resting_now = 0;
 
     cur_area = 0;
     player_x = 90.0f;
@@ -1841,6 +1845,8 @@ static void title_toggle(int row)
 
 static void update_player(InputFrame in)
 {
+    resting_now = 0;
+
     int jump_pressed = in.jump && !cross_prev;
     int talk_pressed = in.interact && !circle_prev;
 
@@ -1967,9 +1973,11 @@ static void update_player(InputFrame in)
     if(gate_locked_flash > 0)
         gate_locked_flash--;
 
-    /* Rest: L1 passes the hours faster */
-    if(in.rest && game_state == GAME_PLAY)
+    /* Rest: hold L1 to pass the hours fast, one game minute a frame */
+    if(in.rest && game_state == GAME_PLAY && !story_ending_active()) {
         story_rest(1);
+        resting_now = 1;
+    }
 }
 
 static void update_camera(void)
@@ -2182,8 +2190,19 @@ static void draw_hud(GSGLOBAL *gs)
     panel_box(gs, 14.0f, 396.0f, 626.0f, 438.0f);
     draw_text(gs, "D-PAD WALK   CROSS JUMP   R1 RUN",
               26.0f, 404.0f, 1.4f, soft);
-    draw_text(gs, "CIRCLE TALK   L1 REST   START SAVE   SELECT JOURNAL",
+    draw_text(gs, "CIRCLE TALK   HOLD L1 FAST WAIT   START SAVE   SELECT JOURNAL",
               26.0f, 420.0f, 1.4f, soft);
+
+    /* Fast wait badge: L1 is held, so the clock is moving fast */
+    if(resting_now && game_state == GAME_PLAY) {
+        panel_box(gs, 62.0f, 86.0f, 326.0f, 114.0f);
+
+        const char *rest_text = "RESTING - TIME PASSES FAST";
+        float rest_w = text_width(rest_text, 1.3f);
+
+        draw_text(gs, rest_text, 62.0f + (264.0f - rest_w) * 0.5f,
+                  94.0f, 1.3f, gold);
+    }
 
     /* Start hint */
     if(hint_timer > 0.0f && game_state == GAME_PLAY) {

@@ -63,7 +63,7 @@ Sixteen villagers live in the valleys. Each one has three time slots of his or h
 - BAN, PIM, TON, DEE, FAH and RIW each have their own three slots.
 - SIW, PHON, MALI and CHIT live in the pine hollow and by the cloud pool.
 
-If you come at the wrong hour, nobody is there. Press **L1** to rest on the spot and let the hours pass. The name and the current activity of a villager show above them when you come close.
+If you come at the wrong hour, nobody is there. Hold **L1** to rest on the spot and pass the hours fast. While L1 is held, the clock moves one game minute per frame at 60 frames a second: about one game hour each real second, and a whole day in 24 seconds. Release L1 at the hour you want. The HUD shows `RESTING - TIME PASSES FAST` while the clock is racing. Time still moves in whole minutes, so villager hours, task windows, day rollover and the herb, lamp and flower regrowth all stay in step. The save format is unchanged, so a save made before or after a fast wait keeps the same day, clock and progress. The name and the current activity of a villager show above them when you come close.
 
 ## 🔊 Sound
 
@@ -88,7 +88,7 @@ Sound and rumble have a switch on the title screen: `SOUND ON/OFF` and `RUMBLE O
 - R1: run
 - Cross: jump
 - Circle: talk, pick up a herb, light a lamp, read a gate
-- L1: rest and pass the time
+- L1 (hold): rest and pass the time fast (about one game hour per real second)
 - START: save now
 - SELECT: open the field journal
 The pad rumbles for a moment when a task is done, and again when a manual save works or fails. Rumble stays silent when it is switched off.
@@ -124,14 +124,14 @@ The walk pauses while the page is open. SELECT, Cross or Circle closes it.
 
 ## ⏱️ Measured play time
 
-`tests/story_check.c` walks the whole task chain on a PC at run speed, waits for the hours with L1, and counts the frames at 60 frames a second:
+`tests/story_check.c` walks the whole task chain on a PC at run speed, holds L1 while waiting for the hours, and counts the frames at 60 frames a second:
 
 ```
-frames: 301606  ->  83:46 measured
-waiting for hours: 37:47  walking and talking: 45:59
+frames: 35953  ->  9:59 measured
+waiting for hours: 1:47  walking and talking: 8:12
 ```
 
-So the fastest possible walk through the 32 tasks takes about **1 hour 24 minutes**. 46 minutes of that is walking and talking, 38 minutes is waiting for villagers to reach their hour. A player who reads the text, looks around and takes the long route needs about two to three times that, so about **2 to 4 hours**. This is not the 20 to 30 hours of a large game: the chain is long for a homebrew walk, not long for a big title.
+With L1 held, one rest frame is one game minute, so the clock moves at about one game hour each real second and a whole day takes 24 seconds. The fastest walk through the 32 tasks takes about **10 minutes**: about 8 minutes of walking and talking, and under 2 minutes of waiting for villagers or for a new day. A player who reads the text, looks around and takes the long route needs about two to three times that, so about **20 to 30 minutes** with fast wait. Without fast wait the same walk takes much longer. This is not the 20 to 30 hours of a large game: the chain is long for a homebrew walk, not long for a big title.
 
 ## 🛠️ Build
 
@@ -162,7 +162,7 @@ gcc -std=gnu99 -O1 -DSOUND_HOST_TEST -I. -Isrc tests/sound_check.c src/sound.c -
 /tmp/sound_check
 ```
 
-The first check validates every task, walks the full chain and round-trips the save struct. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
+The first check validates every task, walks the full chain with the L1 fast wait, and round-trips the save struct. It also checks normal and fast clock rates, day rollover with prop regrowth, talk and night windows, and loading a save made after a fast wait. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
 
 The third check runs the sound mixer with no PS2 audio: it plays each sound, measures its length and its level, and checks that the off switch gives silence and cuts the tones. It cannot hear anything: the real PS2 output is not tested here.
 
@@ -172,7 +172,7 @@ The third check runs the sound mixer with no PS2 audio: it plays each sound, mea
 - `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 32 tasks and the ending text.
 - `src/save.c`, `src/save.h` — the save struct that both sides use, the checksum and the memory card file.
 - `src/sound.c`, `src/sound.h` — the five tones, the small mixer, the off switch and the audsrv hook to the SPU2.
-- `tests/story_check.c` — host check for content and the task chain.
+- `tests/story_check.c` — host check for content, the task chain, L1 fast wait and the save round trip.
 - `tests/save_check.c` — host check for a missing card, a full card, a damaged file and another version.
 - `tests/sound_check.c` — host check for the mixer, the tone lengths and the off switch.
 - `screenshots/` — frames taken from a software renderer, not from a real PS2.
