@@ -82,6 +82,8 @@ typedef struct {
 
 static Voice voices[MAX_VOICES];
 static int mix_on = 1;
+static int ambient_on = 0;
+static float ambient_phase = 0.0f;
 
 static void stop_all(void)
 {
@@ -97,8 +99,23 @@ void sound_set_enabled(int on)
 {
     mix_on = on ? 1 : 0;
 
-    if(!mix_on)
+    if(!mix_on) {
         stop_all();
+        ambient_on = 0;
+    }
+}
+
+void sound_ambient_set(int on)
+{
+    ambient_on = (on && mix_on) ? 1 : 0;
+
+    if(!ambient_on)
+        ambient_phase = 0.0f;
+}
+
+int sound_ambient_enabled(void)
+{
+    return ambient_on;
 }
 
 int sound_enabled(void)
@@ -187,7 +204,7 @@ static float voice_sample(Voice *v)
 
 int sound_mix(short *out, int frames)
 {
-    int active = 0;
+    int active = ambient_on ? 1 : 0;
 
     if(out == NULL || frames <= 0)
         return 0;
@@ -235,6 +252,25 @@ int sound_mix(short *out, int frames)
 
             if(v->t >= v->len)
                 v->on = 0;
+        }
+    }
+
+    /* Ambient drone: a low sine mixed under every block. */
+    if(ambient_on) {
+        for(int f=0; f<frames; f++) {
+            float s = sinf(ambient_phase) * 0.08f;
+            ambient_phase += 2.0f * PI_F * 110.0f / (float)SOUND_RATE;
+
+            if(ambient_phase > 2.0f * PI_F)
+                ambient_phase -= 2.0f * PI_F;
+
+            int mix = (int)out[f * 2] + (int)(s * 16384.0f);
+
+            if(mix > 32767) mix = 32767;
+            if(mix < -32768) mix = -32768;
+
+            out[f * 2] = (short)mix;
+            out[f * 2 + 1] = (short)mix;
         }
     }
 

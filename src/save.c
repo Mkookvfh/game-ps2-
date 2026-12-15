@@ -37,7 +37,13 @@ unsigned int save_checksum(const SaveData *data)
 
 #ifdef SAVE_HOST_TEST
 
-#define HOST_FILE "save.dat"
+static void host_file_name(int slot, char *buf, int size)
+{
+    if(slot == 0)
+        snprintf(buf, size, "save.dat");
+    else
+        snprintf(buf, size, "save%d.dat", slot);
+}
 
 static int host_no_card = 0;
 static int host_full = 0;
@@ -58,16 +64,19 @@ int save_init(void)
 }
 
 /* 1 = one good file, 0 = no file, 2 = file there but unusable */
-static int host_decode(SaveData *data)
+static int host_decode_slot(int slot, SaveData *data)
 {
     SaveData tmp;
     FILE *f;
     int got;
+    char path[64];
 
     if(host_no_card)
         return SAVE_STATE_NONE;
 
-    f = fopen(HOST_FILE, "rb");
+    host_file_name(slot, path, sizeof(path));
+
+    f = fopen(path, "rb");
 
     if(f == NULL)
         return SAVE_STATE_NONE;
@@ -92,25 +101,26 @@ static int host_decode(SaveData *data)
     return SAVE_STATE_OK;
 }
 
-int save_state(void)
+int save_state_slot(int slot)
 {
-    return host_decode(NULL);
+    return host_decode_slot(slot, NULL);
 }
 
-int save_present(void)
+int save_present_slot(int slot)
 {
-    return host_decode(NULL) == SAVE_STATE_OK;
+    return host_decode_slot(slot, NULL) == SAVE_STATE_OK;
 }
 
-int save_read(SaveData *data)
+int save_read_slot(int slot, SaveData *data)
 {
-    return host_decode(data) == SAVE_STATE_OK;
+    return host_decode_slot(slot, data) == SAVE_STATE_OK;
 }
 
-int save_write(const SaveData *data)
+int save_write_slot(int slot, const SaveData *data)
 {
     SaveData tmp = *data;
     FILE *f;
+    char path[64];
 
     if(host_no_card)
         return 0;
@@ -120,9 +130,11 @@ int save_write(const SaveData *data)
     tmp.bytes = (unsigned int)sizeof(SaveData);
     tmp.check = save_checksum(&tmp);
 
+    host_file_name(slot, path, sizeof(path));
+
     /* A full card: only part of the file lands, like a real card. */
     if(host_full) {
-        f = fopen(HOST_FILE, "wb");
+        f = fopen(path, "wb");
 
         if(f != NULL) {
             fwrite(&tmp, 16, 1, f);
@@ -132,7 +144,7 @@ int save_write(const SaveData *data)
         return 0;
     }
 
-    f = fopen(HOST_FILE, "wb");
+    f = fopen(path, "wb");
 
     if(f == NULL)
         return 0;
@@ -145,8 +157,14 @@ int save_write(const SaveData *data)
         return 0;
 
     /* Read back, so a half write never counts as a save. */
-    return host_decode(NULL) == SAVE_STATE_OK;
+    return host_decode_slot(slot, NULL) == SAVE_STATE_OK;
 }
+
+/* Slot 0 keeps the old single-file behaviour. */
+int save_state(void) { return save_state_slot(0); }
+int save_present(void) { return save_present_slot(0); }
+int save_read(SaveData *data) { return save_read_slot(0, data); }
+int save_write(const SaveData *data) { return save_write_slot(0, data); }
 
 /* =========================================
    PS2 BUILD: MEMORY CARD THROUGH libmc
@@ -160,8 +178,15 @@ int save_write(const SaveData *data)
 #include <loadfile.h>
 #include <fcntl.h>
 
-#define SAVE_PATH SAVE_SLOT_FOLDER "/" SAVE_FILE_NAME
 #define ICON_PATH SAVE_SLOT_FOLDER "/icon.sys"
+
+static void mc_save_path(int slot, char *buf, int size)
+{
+    if(slot == 0)
+        snprintf(buf, size, SAVE_SLOT_FOLDER "/" SAVE_FILE_NAME);
+    else
+        snprintf(buf, size, SAVE_SLOT_FOLDER "/save%d.dat", slot);
+}
 
 static int mc_state = -1;   /* -1 unknown, 0 no card, 1 ready */
 
@@ -265,15 +290,18 @@ static int write_icon(void)
 }
 
 /* 1 = one good file, 0 = no file, 2 = file there but unusable */
-static int mc_decode(SaveData *data)
+static int mc_decode_slot(int slot, SaveData *data)
 {
     int fd;
     SaveData tmp;
+    char path[128];
 
     if(!save_init())
         return SAVE_STATE_NONE;
 
-    fd = mcOpen(0, 0, SAVE_PATH, O_RDONLY);
+    mc_save_path(slot, path, sizeof(path));
+
+    fd = mcOpen(0, 0, path, O_RDONLY);
 
     if(fd < 0)
         return SAVE_STATE_NONE;
@@ -298,20 +326,21 @@ static int mc_decode(SaveData *data)
     return SAVE_STATE_OK;
 }
 
-int save_state(void)
+int save_state_slot(int slot)
 {
-    return mc_decode(NULL);
+    return mc_decode_slot(slot, NULL);
 }
 
-int save_present(void)
+int save_present_slot(int slot)
 {
-    return mc_decode(NULL) == SAVE_STATE_OK;
+    return mc_decode_slot(slot, NULL) == SAVE_STATE_OK;
 }
 
-int save_write(const SaveData *data)
+int save_write_slot(int slot, const SaveData *data)
 {
     SaveData tmp = *data;
     int fd;
+    char path[128];
 
     if(!save_init())
         return 0;
@@ -323,7 +352,9 @@ int save_write(const SaveData *data)
     tmp.bytes = (unsigned int)sizeof(SaveData);
     tmp.check = save_checksum(&tmp);
 
-    fd = mcOpen(0, 0, SAVE_PATH, O_WRONLY | O_CREAT);
+    mc_save_path(slot, path, sizeof(path));
+
+    fd = mcOpen(0, 0, path, O_WRONLY | O_CREAT);
 
     if(fd < 0) {
         mc_state = -1;   /* try the card again next time */
@@ -346,7 +377,7 @@ int save_write(const SaveData *data)
         write_icon();
 
     /* Read it back: a full or failing card must not look saved. */
-    if(mc_decode(NULL) != SAVE_STATE_OK) {
+    if(mc_decode_slot(slot, NULL) != SAVE_STATE_OK) {
         mc_state = -1;
         return 0;
     }
@@ -354,9 +385,14 @@ int save_write(const SaveData *data)
     return 1;
 }
 
-int save_read(SaveData *data)
+int save_read_slot(int slot, SaveData *data)
 {
-    return mc_decode(data) == SAVE_STATE_OK;
+    return mc_decode_slot(slot, data) == SAVE_STATE_OK;
 }
+
+int save_state(void) { return save_state_slot(0); }
+int save_present(void) { return save_present_slot(0); }
+int save_write(const SaveData *data) { return save_write_slot(0, data); }
+int save_read(SaveData *data) { return save_read_slot(0, data); }
 
 #endif

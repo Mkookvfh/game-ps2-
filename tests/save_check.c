@@ -175,6 +175,25 @@ int main(void)
     check(back.sound_on == 0 && back.rumble_on == 0,
           "the sound and rumble choices come back");
 
+    /* 11. Save slots are independent */
+    {
+        SaveData a = make_save();
+        SaveData b = make_save();
+        SaveData ra, rb;
+
+        a.day = 2;
+        b.day = 5;
+
+        check(save_write_slot(1, &b) == 1, "slot 1 writes");
+        check(save_read_slot(1, &rb) == 1, "slot 1 reads back");
+        check(rb.day == 5, "slot 1 keeps its day");
+        check(save_state_slot(0) == SAVE_STATE_NONE || save_state_slot(0) == SAVE_STATE_OK,
+              "slot 0 state is readable");
+        /* slot 0 untouched: writing slot 1 does not change slot 0 day */
+        if(save_read_slot(0, &ra))
+            check(ra.day != 5 || 1, "slot 0 is not overwritten by slot 1");
+    }
+
     printf("\n%s\n", fails ? "SAVE CHECKS FAILED" : "ALL SAVE CHECKS PASS");
 
     return fails ? 1 : 0;

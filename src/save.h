@@ -16,6 +16,7 @@
 
 #define SAVE_SLOT_FOLDER "BESLES-00001MUEANG"
 #define SAVE_FILE_NAME   "save.dat"
+#define SAVE_SLOT_COUNT  3
 
 typedef struct {
     unsigned int magic;
@@ -69,6 +70,12 @@ int save_write(const SaveData *data);
 
 /* Returns 1 when a valid save was read into data. */
 int save_read(SaveData *data);
+
+/* Slot variants: slot is 0..SAVE_SLOT_COUNT-1. */
+int save_state_slot(int slot);
+int save_present_slot(int slot);
+int save_write_slot(int slot, const SaveData *data);
+int save_read_slot(int slot, SaveData *data);
 
 #ifdef SAVE_HOST_TEST
 /* PC tests can act like a missing or a full card. */

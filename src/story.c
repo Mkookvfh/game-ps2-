@@ -690,14 +690,14 @@ int story_day(void)
     return cur_day;
 }
 
+static char story_time_buf[32];
+
 const char *story_time_text(void)
 {
-    static char buf[32];
-
-    snprintf(buf, sizeof(buf), "DAY %d  %02d:%02d",
+    snprintf(story_time_buf, sizeof(story_time_buf), "DAY %d  %02d:%02d",
              cur_day, hour_now(), cur_minutes % 60);
 
-    return buf;
+    return story_time_buf;
 }
 
 void story_rest(int frames)

@@ -143,6 +143,37 @@ int main(void)
     check(peak <= 32767, "many tones at once stay inside 16 bits");
     check(peak > 1000, "many tones at once still make sound");
 
+    /* Ambient drone: on makes sound, off gives silence. */
+    sound_set_enabled(1);
+    sound_ambient_set(1);
+    sound_mix(block, BLOCK);
+    {
+        int ap = 0;
+
+        for(int i=0; i<BLOCK*2; i++) {
+            int v = block[i];
+
+            if(v < 0) v = -v;
+            if(v > ap) ap = v;
+        }
+
+        check(ap > 0, "ambient drone makes sound");
+    }
+    sound_ambient_set(0);
+    sound_mix(block, BLOCK);
+    {
+        int ap = 0;
+
+        for(int i=0; i<BLOCK*2; i++) {
+            int v = block[i];
+
+            if(v < 0) v = -v;
+            if(v > ap) ap = v;
+        }
+
+        check(ap == 0, "ambient off gives silence");
+    }
+
     printf("\n%s\n", fails ? "SOUND CHECKS FAILED" : "ALL SOUND CHECKS PASS");
 
     return fails ? 1 : 0;

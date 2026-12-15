@@ -21,9 +21,13 @@ enum {
    A failed start is silent, never a stop for the game. */
 int sound_init(void);
 
-/* Turns sound on or off. An off switch also cuts every tone. */
+/* Turns sound on or off. An off switch also cuts every tone and ambient. */
 void sound_set_enabled(int on);
 int sound_enabled(void);
+
+/* Ambient: a low continuous drone for the valleys. */
+void sound_ambient_set(int on);
+int sound_ambient_enabled(void);
 
 /* Starts one sound. Does nothing when sound is off. */
 void sound_play(int id);

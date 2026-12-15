@@ -22,7 +22,7 @@ Each valley has its own ground, colours and trail. Walk off the right side of a 
 
 ## 💾 Save to the memory card
 
-Progress is saved on the PlayStation 2 memory card in **port 1, slot 1**. The game makes its own folder, `BESLES-00001MUEANG`, with `save.dat` and `icon.sys` inside. The folder and the icon file are written once; later saves only rewrite `save.dat`.
+Progress is saved on the PlayStation 2 memory card in **port 1, slot 1**. The game makes its own folder, `BESLES-00001MUEANG`, with up to three save files (`save.dat`, `save1.dat`, `save2.dat`) and one `icon.sys`. The folder and the icon file are written once; later saves only rewrite `save.dat`.
 
 The save holds everything that matters:
 
@@ -74,6 +74,7 @@ The game makes its own short tones in code. There are no sound files and no musi
 - **task done** — two clear notes after a finished task,
 - **saved** — a short rising pair when START writes the card,
 - **save failed** — a low buzz when the card write fails,
+- **ambient drone** — a low continuous tone in the valleys, on or off,
 - plus the pad rumbles for a task and for a manual save, unless rumble is off.
 
 Autosave makes no sound, so it never covers a dialog.
