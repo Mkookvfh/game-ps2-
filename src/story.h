@@ -80,6 +80,19 @@ const char *story_quest_hint(void);
 const char *story_quest_area(void);
 int story_quest_progress(void);
 int story_quest_need(void);
+
+/* Navigation helper: where the current task wants you to go next.
+   steps counts 20 trail units each along the valley order. */
+typedef struct {
+    int area;
+    float x;
+    int dir;    /* -1 left, 0 at the spot, 1 right */
+    int steps;
+} NavTarget;
+
+/* Returns 1 and fills out while a task is active, 0 when all are done. */
+int story_nav_target(NavTarget *out);
+
 int story_done_count(void);
 int story_total_count(void);
 

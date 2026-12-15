@@ -346,6 +346,199 @@ static void fast_frame(void)
     story_tick(px_now, 400.0f, 1, area_now, 0);
 }
 
+static void nav_prepare(int mission)
+{
+    story_init();
+
+    for(int i=0; i<mission; i++)
+        mission_done[i] = 1;
+
+    active_mission = mission;
+    cur_area = 0;
+    area_now = 0;
+    cur_minutes = 12 * 60;
+    time_acc = 0.0f;
+}
+
+static void check_navigation(void)
+{
+    printf("\nNavigation waypoints\n");
+
+    NavTarget nav;
+
+    /* First task: the first gate is 300 px right of the walker. */
+    nav_prepare(0);
+    px_now = 400.0f;
+    tick1();
+
+    if(!story_nav_target(&nav) || nav.area != 0 ||
+       fabsf(nav.x - 700.0f) > 0.1f || nav.dir != 1 || nav.steps != 15) {
+        printf("  FAIL first task waypoint: area %d x %.0f dir %d steps %d\n",
+               nav.area, nav.x, nav.dir, nav.steps);
+        fails++;
+    }
+    else {
+        printf("  ok   first task points right 15 steps to the first gate\n");
+    }
+
+    /* Touching the first gate moves the pointer to the next gate. */
+    px_now = 720.0f;
+    tick1();
+
+    if(!story_nav_target(&nav) || fabsf(nav.x - 1500.0f) > 0.1f ||
+       nav.dir != 1 || nav.steps != 39) {
+        printf("  FAIL next gate waypoint: x %.0f dir %d steps %d\n",
+               nav.x, nav.dir, nav.steps);
+        fails++;
+    }
+    else {
+        printf("  ok   a touched gate moves the waypoint to the next gate\n");
+    }
+
+    /* Behind and on the spot: a herb task does not settle on a tick. */
+    nav_prepare(2);
+    px_now = 1500.0f;
+    tick1();
+    story_nav_target(&nav);
+
+    int behind = (nav.dir == -1 && nav.steps == 16);
+
+    px_now = 1185.0f;
+    tick1();
+    story_nav_target(&nav);
+
+    if(!behind || nav.dir != 0 || nav.steps != 0) {
+        printf("  FAIL behind/here waypoint: left-ok %d dir %d steps %d\n",
+               behind, nav.dir, nav.steps);
+        fails++;
+    }
+    else {
+        printf("  ok   the waypoint turns left when behind and rests at the spot\n");
+    }
+
+    /* Every task has a goal inside its own valley. */
+    int bad_goals = 0;
+
+    for(int i=0; i<MISSION_COUNT; i++) {
+        nav_prepare(i);
+        px_now = 60.0f;
+        tick1();
+
+        if(!story_nav_target(&nav) || nav.area != missions[i].area ||
+           nav.x < 40.0f || nav.x > areas[nav.area].width - 40.0f)
+            bad_goals++;
+
+        if(missions[i].type == M_TALK) {
+            int ok = 0;
+
+            for(int s=0; s<3; s++) {
+                const Slot *sl = &villagers[missions[i].villager].slot[s];
+
+                if(sl->area == missions[i].area &&
+                   sl->from <= missions[i].from && sl->to >= missions[i].to &&
+                   fabsf(nav.x - sl->x) < 0.1f)
+                    ok = 1;
+            }
+
+            if(!ok)
+                bad_goals++;
+        }
+    }
+
+    if(bad_goals) {
+        printf("  FAIL %d tasks have a missing or wrong waypoint\n", bad_goals);
+        fails++;
+    }
+    else {
+        printf("  ok   all %d tasks point to a goal in their own valley\n",
+               MISSION_COUNT);
+    }
+
+    /* A talk goal stays on the villager even before the hour window. */
+    nav_prepare(1);
+    cur_minutes = 4 * 60;
+    px_now = 60.0f;
+    tick1();
+
+    if(!story_nav_target(&nav) || nav.area != 0 ||
+       fabsf(nav.x - 420.0f) > 0.1f || nav.dir != 1) {
+        printf("  FAIL talk goal before its hour: area %d x %.0f dir %d\n",
+               nav.area, nav.x, nav.dir);
+        fails++;
+    }
+    else {
+        printf("  ok   a talk goal points to the villager before the hour\n");
+    }
+
+    /* Collect goals take the nearest wanted prop. */
+    nav_prepare(2);
+    px_now = 1000.0f;
+    tick1();
+    story_nav_target(&nav);
+
+    int near_ok = (nav.dir == 1 && fabsf(nav.x - 1180.0f) < 0.1f &&
+                   nav.steps == 9);
+
+    px_now = 1500.0f;
+    tick1();
+    story_nav_target(&nav);
+
+    if(!near_ok || nav.dir != -1 || fabsf(nav.x - 1180.0f) > 0.1f ||
+       nav.steps != 16) {
+        printf("  FAIL herb waypoint: near-ok %d dir %d x %.0f steps %d\n",
+               near_ok, nav.dir, nav.x, nav.steps);
+        fails++;
+    }
+    else {
+        printf("  ok   a collect goal picks the nearest wanted prop\n");
+    }
+
+    /* Right and left across valley gates. */
+    nav_prepare(3);
+    px_now = 2800.0f;
+    tick1();
+    story_nav_target(&nav);
+
+    int right_ok = (nav.area == 1 && nav.dir == 1 && nav.steps == 3 &&
+                    fabsf(nav.x - 60.0f) < 0.1f);
+
+    nav_prepare(17);
+    cur_area = 1;
+    area_now = 1;
+    px_now = 1600.0f;
+    tick1();
+    story_nav_target(&nav);
+
+    if(!right_ok || nav.area != 0 || nav.dir != -1 || nav.steps != 199 ||
+       fabsf(nav.x - 420.0f) > 0.1f) {
+        printf("  FAIL cross-valley waypoint: right-ok %d area %d dir %d steps %d\n",
+               right_ok, nav.area, nav.dir, nav.steps);
+        fails++;
+    }
+    else {
+        printf("  ok   waypoints turn right and left across valley gates\n");
+    }
+
+    /* No waypoint when all tasks are done. */
+    story_init();
+
+    for(int i=0; i<MISSION_COUNT; i++)
+        mission_done[i] = 1;
+
+    active_mission = MISSION_COUNT - 1;
+
+    NavTarget empty = {7, 123.0f, 1, 99};
+
+    if(story_nav_target(&empty) || story_nav_target(NULL) ||
+       empty.area != 0 || empty.steps != 0) {
+        printf("  FAIL finished walk still shows a waypoint\n");
+        fails++;
+    }
+    else {
+        printf("  ok   a finished walk has no waypoint\n");
+    }
+}
+
 static void check_fast_wait(void)
 {
     printf("\nFast wait with L1\n");
@@ -590,6 +783,7 @@ int main(void)
         fails++;
     }
 
+    check_navigation();
     check_fast_wait();
 
     printf("\n%s\n", fails ? "CHECKS FAILED" : "ALL CHECKS PASS");

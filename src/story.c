@@ -862,6 +862,143 @@ int story_quest_progress(void)
 }
 
 /* =========================================
+   NAVIGATION HELPER
+   ========================================= */
+
+/* One trail coordinate: crossing a valley gate costs no distance. */
+static float trail_position(int area, float x)
+{
+    float pos = 0.0f;
+
+    if(area < 0) area = 0;
+    if(area >= AREA_COUNT) area = AREA_COUNT - 1;
+
+    for(int i=0; i<area; i++)
+        pos += areas[i].width - 100.0f;
+
+    return pos + x;
+}
+
+static float nav_goal_x(const Mission *m)
+{
+    int a = m->area;
+
+    if(m->type == M_VISIT) {
+        for(int i=0; i<AREA_VIEWS; i++) {
+            if(!(visit_mask[active_mission] & (1 << i)))
+                return landmark_x[a][i];
+        }
+
+        return 60.0f;
+    }
+
+    if(m->type == M_COLLECT || m->type == M_GATHER) {
+        float from_x = (cur_area == a) ? last_px : 60.0f;
+        float best_x = 60.0f;
+        float best_d = 1e9f;
+        int found = 0;
+
+        for(int i=0; i<prop_count[a]; i++) {
+            const PropPose *p = &props[a][i];
+
+            if(p->taken)
+                continue;
+
+            if(m->type == M_COLLECT && p->kind != m->target)
+                continue;
+
+            float d = fabsf(p->x - from_x);
+
+            if(!found || d < best_d - 0.001f ||
+               (fabsf(d - best_d) <= 0.001f && p->x < best_x)) {
+                found = 1;
+                best_d = d;
+                best_x = p->x;
+            }
+        }
+
+        return found ? best_x : 60.0f;
+    }
+
+    if(m->type == M_TALK) {
+        if(m->villager < 0 || m->villager >= VILLAGER_COUNT)
+            return 60.0f;
+
+        const Villager *v = &villagers[m->villager];
+
+        /* Prefer the slot that covers this task's hour window. */
+        for(int s=0; s<3; s++) {
+            const Slot *sl = &v->slot[s];
+
+            if(sl->area == a && sl->from <= m->from && sl->to >= m->to)
+                return sl->x;
+        }
+
+        for(int s=0; s<3; s++) {
+            if(v->slot[s].area == a)
+                return v->slot[s].x;
+        }
+
+        return 60.0f;
+    }
+
+    if(m->type == M_NIGHT)
+        return areas[a].width * 0.5f;
+
+    /* M_ARRIVE: the entrance of the next valley */
+    return 60.0f;
+}
+
+int story_nav_target(NavTarget *out)
+{
+    if(out == NULL)
+        return 0;
+
+    memset(out, 0, sizeof(*out));
+
+    if(story_done_count() >= MISSION_COUNT)
+        return 0;
+
+    const Mission *m = &missions[active_mission];
+    int area = m->area;
+
+    if(area < 0 || area >= AREA_COUNT)
+        return 0;
+
+    float x = nav_goal_x(m);
+
+    if(x < 20.0f) x = 20.0f;
+    if(x > areas[area].width - 20.0f) x = areas[area].width - 20.0f;
+
+    int dir = 0;
+
+    if(area > cur_area)
+        dir = 1;
+    else if(area < cur_area)
+        dir = -1;
+    else if(x - last_px > 24.0f)
+        dir = 1;
+    else if(x - last_px < -24.0f)
+        dir = -1;
+
+    float dist = fabsf(trail_position(area, x) -
+                       trail_position(cur_area, last_px));
+    int steps = (int)((dist + 10.0f) / 20.0f);
+
+    if(dir == 0)
+        steps = 0;
+    else if(steps < 1)
+        steps = 1;
+
+    out->area = area;
+    out->x = x;
+    out->dir = dir;
+    out->steps = steps;
+
+    return 1;
+}
+
+/* =========================================
    DIALOG AND INTERACTION
    ========================================= */
 

@@ -2173,6 +2173,22 @@ static void draw_hud(GSGLOBAL *gs)
     draw_text_wrap(gs, story_quest_hint(), 396.0f, 82.0f, 1.25f,
                    214.0f, soft, 4);
 
+    /* One line for the way: direction, steps and the goal valley. */
+    NavTarget nav;
+
+    if(story_nav_target(&nav)) {
+        const char *area_name = story_area_info(nav.area)->name;
+
+        if(nav.dir < 0)
+            snprintf(buf, sizeof(buf), "LEFT %d STEPS  %s", nav.steps, area_name);
+        else if(nav.dir > 0)
+            snprintf(buf, sizeof(buf), "RIGHT %d STEPS  %s", nav.steps, area_name);
+        else
+            snprintf(buf, sizeof(buf), "AT THE SPOT  %s", area_name);
+
+        draw_text(gs, buf, 396.0f, 132.0f, 1.15f, gold);
+    }
+
     /* Progress dots for collect and visit tasks */
     int need = story_quest_need();
     int have = story_quest_progress();
@@ -2307,7 +2323,11 @@ static void draw_journal(GSGLOBAL *gs)
 
     /* Trail map */
     panel_box(gs, 312.0f, 106.0f, 626.0f, 250.0f);
-    draw_text(gs, "THE TRAIL", 326.0f, 116.0f, 1.5f, gold);
+    draw_text(gs, "THE TRAIL - LEFT TO RIGHT", 326.0f, 116.0f, 1.5f, gold);
+
+    const u64 goal_c = rgbs(126, 222, 204, 0x80);
+    NavTarget nav;
+    int has_nav = story_nav_target(&nav);
 
     float total = 0.0f;
 
@@ -2327,6 +2347,22 @@ static void draw_journal(GSGLOBAL *gs)
         x += w;
     }
 
+    /* A teal arrow above the map bar marks the current goal. */
+    if(has_nav && total > 0.0f) {
+        float goal_walk = 0.0f;
+
+        for(int i=0; i<nav.area; i++)
+            goal_walk += story_area_info(i)->width;
+
+        goal_walk += nav.x;
+
+        float gx = 330.0f + (goal_walk / total) * span;
+
+        gx = clampf(gx, 330.0f, 330.0f + span);
+
+        tri(gs, gx - 6.0f, 154.0f, gx + 6.0f, 154.0f, gx, 166.0f, goal_c);
+    }
+
     for(int i=0; i<cur_area; i++)
         walk += story_area_info(i)->width;
 
@@ -2339,7 +2375,22 @@ static void draw_journal(GSGLOBAL *gs)
         draw_text(gs, "YOU", mx - 11.0f, 200.0f, 1.0f, gold);
     }
 
-    draw_text(gs, "LEFT TO RIGHT: THE SEVEN VALLEYS", 326.0f, 226.0f, 1.1f, dim);
+    /* Waypoint summary under the map. */
+    if(has_nav) {
+        const char *area_name = story_area_info(nav.area)->name;
+
+        if(nav.dir < 0)
+            snprintf(buf, sizeof(buf), "WAYPOINT  LEFT %d STEPS  %s", nav.steps, area_name);
+        else if(nav.dir > 0)
+            snprintf(buf, sizeof(buf), "WAYPOINT  RIGHT %d STEPS  %s", nav.steps, area_name);
+        else
+            snprintf(buf, sizeof(buf), "WAYPOINT  AT THE SPOT  %s", area_name);
+
+        draw_text(gs, buf, 326.0f, 226.0f, 1.1f, goal_c);
+    }
+    else {
+        draw_text(gs, "NO WAYPOINT - WALK FREE", 326.0f, 226.0f, 1.1f, dim);
+    }
 
     /* Current task */
     panel_box(gs, 312.0f, 260.0f, 626.0f, 386.0f);

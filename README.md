@@ -100,7 +100,7 @@ Title screen: up and down choose a row, left and right change `SOUND` or `RUMBLE
 The game shows your task at all times:
 
 - Top left: the valley name, the day, the clock and your measured play time.
-- Top right: `TASK n OF 32`, the valley of the task, the task name and a hint, plus progress dots.
+- Top right: `TASK n OF 32`, the valley of the task, the task name and a hint, plus progress dots. One gold waypoint line below the hint shows the way: `RIGHT 48 STEPS  BAMBOO GROVE`, `LEFT 32 STEPS  MEADOW GATE` or `AT THE SPOT  MEADOW GATE`. One step is 20 trail units. The line follows the live goal: the next unvisited gate, the nearest wanted herb, lamp or flower, or the villager at the task hour. It is hidden when all tasks are done.
 - Bottom: the controls.
 - Gold box: `QUEST DONE` when a task is finished, or `SAVED TO MEMORY CARD`.
 - Red frame: `CAUGHT BY THE RIVER` when you stand in the river too long.
@@ -117,7 +117,8 @@ SELECT opens a page over the trail:
 
 - your play time, the day and the clock,
 - all seven valleys with `OPEN` or `LOCKED` and how many of their tasks are done,
-- a map of the whole trail with a gold mark for your place,
+- a map of the whole trail with a gold mark for your place and a teal arrow for the current goal,
+- a teal `WAYPOINT` line under the map with the direction, steps and goal valley,
 - the task you are on, with its hint.
 
 The walk pauses while the page is open. SELECT, Cross or Circle closes it.
@@ -162,7 +163,7 @@ gcc -std=gnu99 -O1 -DSOUND_HOST_TEST -I. -Isrc tests/sound_check.c src/sound.c -
 /tmp/sound_check
 ```
 
-The first check validates every task, walks the full chain with the L1 fast wait, and round-trips the save struct. It also checks normal and fast clock rates, day rollover with prop regrowth, talk and night windows, and loading a save made after a fast wait. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
+The first check validates every task, walks the full chain with the L1 fast wait, and round-trips the save struct. It also checks the waypoint for every task, live pointer changes, cross-valley direction and the finished walk. It also checks normal and fast clock rates, day rollover with prop regrowth, talk and night windows, and loading a save made after a fast wait. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
 
 The third check runs the sound mixer with no PS2 audio: it plays each sound, measures its length and its level, and checks that the off switch gives silence and cuts the tones. It cannot hear anything: the real PS2 output is not tested here.
 
