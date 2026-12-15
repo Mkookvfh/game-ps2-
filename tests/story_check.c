@@ -4,7 +4,7 @@
 
    Build and run:
      gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc \
-         tests/story_check.c src/save.c -lm -o /tmp/story_check
+         tests/story_check.c src/save.c src/hud_layout.c -lm -o /tmp/story_check
      /tmp/story_check
    ========================================= */
 
@@ -15,6 +15,7 @@
 
 #include "story.h"
 #include "save.h"
+#include "hud_layout.h"
 
 /* Strip static so the check can look inside story.c */
 #define static
@@ -344,6 +345,117 @@ static void fast_frame(void)
 {
     story_rest(1);
     story_tick(px_now, 400.0f, 1, area_now, 0);
+}
+
+static int wrap_keeps_text(
+    const char *text,
+    float scale,
+    float max_w,
+    int *line_count
+) {
+    char lines[HUD_WRAP_STORE][HUD_LINE_CHARS];
+    char joined[1024];
+    int n = hud_wrap_lines(text, scale, max_w, lines, HUD_WRAP_STORE);
+
+    joined[0] = '\0';
+
+    for(int i=0; i<n && i<HUD_WRAP_STORE; i++) {
+        if(i > 0)
+            strncat(joined, " ", sizeof(joined) - strlen(joined) - 1);
+
+        strncat(joined, lines[i], sizeof(joined) - strlen(joined) - 1);
+    }
+
+    *line_count = n;
+
+    return strcmp(joined, text) == 0;
+}
+
+static void check_hud_layout(void)
+{
+    printf("\nHUD task layout\n");
+
+    int bad = 0;
+    int bad_text = 0;
+
+    float min_title_hint = 1e9f;
+    float min_hint_nav = 1e9f;
+    float min_nav_dots = 1e9f;
+    float max_bottom = 0.0f;
+
+    for(int i=0; i<MISSION_COUNT; i++) {
+        QuestHudLayout l = hud_quest_layout(missions[i].title, missions[i].hint);
+        int title_count = 0;
+        int hint_count = 0;
+
+        int title_ok = wrap_keeps_text(missions[i].title, HUD_TITLE_SCALE,
+                                       HUD_QUEST_W, &title_count);
+        int hint_ok = wrap_keeps_text(missions[i].hint, HUD_HINT_SCALE,
+                                      HUD_QUEST_W, &hint_count);
+
+        if(!title_ok || !hint_ok || title_count != l.title_lines ||
+           hint_count != l.hint_lines)
+            bad_text++;
+
+        float title_bottom = l.title_y +
+                             (float)(l.title_lines - 1) * 9.0f * HUD_TITLE_SCALE +
+                             7.0f * HUD_TITLE_SCALE;
+        float hint_bottom = l.hint_y +
+                            (float)(l.hint_lines - 1) * 9.0f * HUD_HINT_SCALE +
+                            7.0f * HUD_HINT_SCALE;
+        float nav_bottom = l.nav_y + 7.0f * HUD_NAV_SCALE;
+        float dots_bottom = l.dots_y + HUD_DOT_SIZE;
+
+        if(l.hint_y - title_bottom < min_title_hint)
+            min_title_hint = l.hint_y - title_bottom;
+
+        if(l.nav_y - hint_bottom < min_hint_nav)
+            min_hint_nav = l.nav_y - hint_bottom;
+
+        if(l.dots_y - nav_bottom < min_nav_dots)
+            min_nav_dots = l.dots_y - nav_bottom;
+
+        if(dots_bottom > max_bottom)
+            max_bottom = dots_bottom;
+
+        if(!l.fits || l.title_lines > HUD_TITLE_MAX_LINES ||
+           l.hint_lines > HUD_HINT_MAX_LINES ||
+           l.hint_y < title_bottom || l.nav_y < hint_bottom ||
+           l.dots_y < nav_bottom || dots_bottom > HUD_QUEST_BOTTOM)
+            bad++;
+    }
+
+    if(bad || bad_text) {
+        printf("  FAIL %d tasks overlap or leave the panel, %d lose words\n",
+               bad, bad_text);
+        fails++;
+    }
+    else {
+        printf("  ok   all %d full titles and hints fit the task panel\n",
+               MISSION_COUNT);
+        printf("  ok   smallest gaps: title-hint %.1f  hint-waypoint %.1f  waypoint-dots %.1f  bottom %.1f of %.0f\n",
+               min_title_hint, min_hint_nav, min_nav_dots,
+               max_bottom, HUD_QUEST_BOTTOM);
+    }
+
+    const char *long_title = "REACH THE RIVER CROSSING";
+    const char *long_hint = "FOLLOW THE TRAIL PAST THE GROVE HUT";
+    QuestHudLayout long_l = hud_quest_layout(long_title, long_hint);
+    char lines[HUD_WRAP_STORE][HUD_LINE_CHARS];
+    int n = hud_wrap_lines(long_title, HUD_TITLE_SCALE, HUD_QUEST_W,
+                           lines, HUD_WRAP_STORE);
+
+    if(long_l.title_lines != 2 || n != 2 ||
+       strcmp(lines[0], "REACH THE RIVER") != 0 ||
+       strcmp(lines[1], "CROSSING") != 0 ||
+       long_l.hint_lines != 2 || !long_l.fits) {
+        printf("  FAIL long title layout: lines %d shown %d first '%s' second '%s' fits %d\n",
+               long_l.title_lines, n, lines[0], lines[1], long_l.fits);
+        fails++;
+    }
+    else {
+        printf("  ok   REACH THE RIVER CROSSING shows both full lines above the hint and waypoint\n");
+    }
 }
 
 static void nav_prepare(int mission)
@@ -783,6 +895,7 @@ int main(void)
         fails++;
     }
 
+    check_hud_layout();
     check_navigation();
     check_fast_wait();
 

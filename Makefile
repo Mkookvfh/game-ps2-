@@ -1,6 +1,6 @@
 EE_BIN = MueangIsara.elf
 
-EE_OBJS = src/scene3d.o src/story.o src/save.o src/sound.o src/audsrv_irx.o
+EE_OBJS = src/scene3d.o src/story.o src/save.o src/sound.o src/hud_layout.o src/audsrv_irx.o
 
 EE_INCS += -I$(GSKIT)/include -Isrc
 

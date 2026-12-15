@@ -19,6 +19,7 @@
 #include "story.h"
 #include "save.h"
 #include "sound.h"
+#include "hud_layout.h"
 
 #define SCREEN_W 640.0f
 #define SCREEN_H 448.0f
@@ -191,12 +192,7 @@ static const Glyph *find_glyph(char c)
 
 static float text_width(const char *text, float scale)
 {
-    int len = (int)strlen(text);
-
-    if(len <= 0)
-        return 0.0f;
-
-    return (float)len * 6.0f * scale - scale;
+    return hud_text_width(text, scale);
 }
 
 static void draw_text(
@@ -240,7 +236,7 @@ static void draw_text_center(
     draw_text(gs, text, (SCREEN_W - w) * 0.5f, y, scale, color);
 }
 
-/* Word wrap: split at spaces into up to max_lines lines */
+/* Word wrap: split at spaces and draw up to max_lines lines */
 static int draw_text_wrap(
     GSGLOBAL *gs,
     const char *text,
@@ -251,61 +247,20 @@ static int draw_text_wrap(
     u64 color,
     int max_lines
 ) {
-    char word[64];
-    char linebuf[160];
+    char lines[HUD_WRAP_STORE][HUD_LINE_CHARS];
+    int total = hud_wrap_lines(text, scale, max_w, lines, HUD_WRAP_STORE);
+    int draw_n = total;
 
-    int wi = 0;
-    int li = 0;
-    int lines = 1;
+    if(draw_n > max_lines)
+        draw_n = max_lines;
 
-    linebuf[0] = '\0';
+    if(draw_n > HUD_WRAP_STORE)
+        draw_n = HUD_WRAP_STORE;
 
-    for(int i=0; ; i++) {
-        char c = text[i];
+    for(int i=0; i<draw_n; i++)
+        draw_text(gs, lines[i], x, y + (float)i * (9.0f * scale), scale, color);
 
-        if(c != ' ' && c != '\0' && wi < 63) {
-            word[wi++] = c;
-            continue;
-        }
-
-        word[wi] = '\0';
-
-        if(wi > 0) {
-            char test[240];
-
-            if(li == 0)
-                snprintf(test, sizeof(test), "%s", word);
-            else
-                snprintf(test, sizeof(test), "%s %s", linebuf, word);
-
-            if(text_width(test, scale) > max_w && li > 0) {
-                draw_text(gs, linebuf, x, y + (float)(lines - 1) * (9.0f * scale),
-                          scale, color);
-                lines++;
-
-                if(lines > max_lines)
-                    return lines;
-
-                snprintf(linebuf, sizeof(linebuf), "%s", word);
-                li = (int)strlen(linebuf);
-            }
-            else {
-                snprintf(linebuf, sizeof(linebuf), "%s", test);
-                li = (int)strlen(linebuf);
-            }
-
-            wi = 0;
-        }
-
-        if(c == '\0')
-            break;
-    }
-
-    if(li > 0 && lines <= max_lines)
-        draw_text(gs, linebuf, x, y + (float)(lines - 1) * (9.0f * scale),
-                  scale, color);
-
-    return lines;
+    return total;
 }
 
 /* =========================================
@@ -2159,19 +2114,22 @@ static void draw_hud(GSGLOBAL *gs)
     draw_text(gs, buf, 252.0f, 50.0f, 1.5f, dim);
 
     /* Quest panel */
-    panel_box(gs, 384.0f, 14.0f, 626.0f, 182.0f);
+    panel_box(gs, 384.0f, 14.0f, 626.0f, HUD_QUEST_BOTTOM);
 
     snprintf(buf, sizeof(buf), "TASK %d OF %d",
              story_done_count() + (story_ending_active() ? 0 : 1),
              story_total_count());
 
-    draw_text(gs, buf, 396.0f, 22.0f, 1.5f, gold);
-    draw_text(gs, story_quest_area(), 396.0f, 40.0f, 1.5f, dim);
+    draw_text(gs, buf, HUD_QUEST_X, 22.0f, 1.5f, gold);
+    draw_text(gs, story_quest_area(), HUD_QUEST_X, 40.0f, 1.5f, dim);
 
-    draw_text_wrap(gs, story_quest_title(), 396.0f, 60.0f, 1.5f,
-                   214.0f, white, 1);
-    draw_text_wrap(gs, story_quest_hint(), 396.0f, 82.0f, 1.25f,
-                   214.0f, soft, 4);
+    QuestHudLayout quest_layout = hud_quest_layout(story_quest_title(),
+                                                   story_quest_hint());
+
+    draw_text_wrap(gs, story_quest_title(), HUD_QUEST_X, quest_layout.title_y,
+                   HUD_TITLE_SCALE, HUD_QUEST_W, white, HUD_TITLE_MAX_LINES);
+    draw_text_wrap(gs, story_quest_hint(), HUD_QUEST_X, quest_layout.hint_y,
+                   HUD_HINT_SCALE, HUD_QUEST_W, soft, HUD_HINT_MAX_LINES);
 
     /* One line for the way: direction, steps and the goal valley. */
     NavTarget nav;
@@ -2186,7 +2144,7 @@ static void draw_hud(GSGLOBAL *gs)
         else
             snprintf(buf, sizeof(buf), "AT THE SPOT  %s", area_name);
 
-        draw_text(gs, buf, 396.0f, 132.0f, 1.15f, gold);
+        draw_text(gs, buf, HUD_QUEST_X, quest_layout.nav_y, HUD_NAV_SCALE, gold);
     }
 
     /* Progress dots for collect and visit tasks */
@@ -2195,9 +2153,10 @@ static void draw_hud(GSGLOBAL *gs)
 
     if(need > 0) {
         for(int i=0; i<need && i<8; i++) {
-            float x = 396.0f + (float)i * 16.0f;
+            float x = HUD_QUEST_X + (float)i * 16.0f;
 
-            rect(gs, x, 150.0f, x + 10.0f, 160.0f,
+            rect(gs, x, quest_layout.dots_y, x + HUD_DOT_SIZE,
+                 quest_layout.dots_y + HUD_DOT_SIZE,
                  i < have ? gold : rgbs(74, 88, 78, 0x76));
         }
     }

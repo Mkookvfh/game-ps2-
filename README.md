@@ -100,7 +100,7 @@ Title screen: up and down choose a row, left and right change `SOUND` or `RUMBLE
 The game shows your task at all times:
 
 - Top left: the valley name, the day, the clock and your measured play time.
-- Top right: `TASK n OF 32`, the valley of the task, the task name and a hint, plus progress dots. One gold waypoint line below the hint shows the way: `RIGHT 48 STEPS  BAMBOO GROVE`, `LEFT 32 STEPS  MEADOW GATE` or `AT THE SPOT  MEADOW GATE`. One step is 20 trail units. The line follows the live goal: the next unvisited gate, the nearest wanted herb, lamp or flower, or the villager at the task hour. It is hidden when all tasks are done.
+- Top right: `TASK n OF 32`, the valley of the task, the task name and a hint, plus progress dots. A long task name wraps to a second full line, and the hint, waypoint line and dots move down below it. One gold waypoint line below the hint shows the way: `RIGHT 48 STEPS  BAMBOO GROVE`, `LEFT 32 STEPS  MEADOW GATE` or `AT THE SPOT  MEADOW GATE`. One step is 20 trail units. The line follows the live goal: the next unvisited gate, the nearest wanted herb, lamp or flower, or the villager at the task hour. It is hidden when all tasks are done.
 - Bottom: the controls.
 - Gold box: `QUEST DONE` when a task is finished, or `SAVED TO MEMORY CARD`.
 - Red frame: `CAUGHT BY THE RIVER` when you stand in the river too long.
@@ -153,7 +153,7 @@ make
 ### Host check for the story and the save format
 
 ```bash
-gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc tests/story_check.c src/save.c -lm -o /tmp/story_check
+gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc tests/story_check.c src/save.c src/hud_layout.c -lm -o /tmp/story_check
 cd /tmp && ./story_check
 
 gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc tests/save_check.c src/save.c src/story.c -lm -o /tmp/save_check
@@ -163,7 +163,7 @@ gcc -std=gnu99 -O1 -DSOUND_HOST_TEST -I. -Isrc tests/sound_check.c src/sound.c -
 /tmp/sound_check
 ```
 
-The first check validates every task, walks the full chain with the L1 fast wait, and round-trips the save struct. It also checks the waypoint for every task, live pointer changes, cross-valley direction and the finished walk. It also checks normal and fast clock rates, day rollover with prop regrowth, talk and night windows, and loading a save made after a fast wait. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
+The first check validates every task, walks the full chain with the L1 fast wait, and round-trips the save struct. It also checks that every full task title and hint fits the HUD task panel without touching the waypoint line or dots, the waypoint for every task, live pointer changes, cross-valley direction and the finished walk. It also checks normal and fast clock rates, day rollover with prop regrowth, talk and night windows, and loading a save made after a fast wait. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
 
 The third check runs the sound mixer with no PS2 audio: it plays each sound, measures its length and its level, and checks that the off switch gives silence and cuts the tones. It cannot hear anything: the real PS2 output is not tested here.
 
@@ -173,7 +173,8 @@ The third check runs the sound mixer with no PS2 audio: it plays each sound, mea
 - `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 32 tasks and the ending text.
 - `src/save.c`, `src/save.h` — the save struct that both sides use, the checksum and the memory card file.
 - `src/sound.c`, `src/sound.h` — the five tones, the small mixer, the off switch and the audsrv hook to the SPU2.
-- `tests/story_check.c` — host check for content, the task chain, L1 fast wait and the save round trip.
+- `src/hud_layout.c`, `src/hud_layout.h` — pixel-font wrapping and task panel positions shared by the HUD and the host check.
+- `tests/story_check.c` — host check for content, the task chain, HUD layout, L1 fast wait and the save round trip.
 - `tests/save_check.c` — host check for a missing card, a full card, a damaged file and another version.
 - `tests/sound_check.c` — host check for the mixer, the tone lengths and the off switch.
 - `screenshots/` — frames taken from a software renderer, not from a real PS2.
