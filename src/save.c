@@ -158,7 +158,10 @@ int save_write(const SaveData *data)
 #include <kernel.h>
 #include <sifrpc.h>
 #include <loadfile.h>
-#include <fcntl.h>
+/* mcman wants the IOP file flags, not the ones in newlib fcntl.h */
+#define MC_RDONLY 0x0001
+#define MC_WRONLY 0x0002
+#define MC_CREAT  0x0200
 
 #define SAVE_PATH SAVE_SLOT_FOLDER "/" SAVE_FILE_NAME
 #define ICON_PATH SAVE_SLOT_FOLDER "/icon.sys"
@@ -193,20 +196,33 @@ int save_init(void)
     return mc_state;
 }
 
+/* libmc only queues a request. The answer arrives with mcSync. */
+static int mc_wait(int sent)
+{
+    int result = -1;
+
+    if(sent < 0)
+        return sent;
+
+    mcSync(0, NULL, &result);
+
+    return result;
+}
+
 /* The save needs its own folder. An existing folder is fine. */
 static void ensure_folder(void)
 {
-    mcMkDir(0, 0, SAVE_SLOT_FOLDER);
+    mc_wait(mcMkDir(0, 0, SAVE_SLOT_FOLDER));
 }
 
 static int icon_exists(void)
 {
-    int fd = mcOpen(0, 0, ICON_PATH, O_RDONLY);
+    int fd = mc_wait(mcOpen(0, 0, ICON_PATH, MC_RDONLY));
 
     if(fd < 0)
         return 0;
 
-    mcClose(fd);
+    mc_wait(mcClose(fd));
 
     return 1;
 }
@@ -252,14 +268,14 @@ static int write_icon(void)
     icon.copy[0] = '\0';
     icon.del[0] = '\0';
 
-    fd = mcOpen(0, 0, ICON_PATH, O_WRONLY | O_CREAT);
+    fd = mc_wait(mcOpen(0, 0, ICON_PATH, MC_WRONLY | MC_CREAT));
 
     if(fd < 0)
         return 0;
 
-    int wrote = mcWrite(fd, &icon, sizeof(icon));
+    int wrote = mc_wait(mcWrite(fd, &icon, sizeof(icon)));
 
-    mcClose(fd);
+    mc_wait(mcClose(fd));
 
     return wrote == (int)sizeof(icon);
 }
@@ -273,14 +289,14 @@ static int mc_decode(SaveData *data)
     if(!save_init())
         return SAVE_STATE_NONE;
 
-    fd = mcOpen(0, 0, SAVE_PATH, O_RDONLY);
+    fd = mc_wait(mcOpen(0, 0, SAVE_PATH, MC_RDONLY));
 
     if(fd < 0)
         return SAVE_STATE_NONE;
 
-    int got = mcRead(fd, &tmp, sizeof(tmp));
+    int got = mc_wait(mcRead(fd, &tmp, sizeof(tmp)));
 
-    mcClose(fd);
+    mc_wait(mcClose(fd));
 
     if(got != (int)sizeof(tmp))
         return SAVE_STATE_BROKEN;
@@ -323,18 +339,18 @@ int save_write(const SaveData *data)
     tmp.bytes = (unsigned int)sizeof(SaveData);
     tmp.check = save_checksum(&tmp);
 
-    fd = mcOpen(0, 0, SAVE_PATH, O_WRONLY | O_CREAT);
+    fd = mc_wait(mcOpen(0, 0, SAVE_PATH, MC_WRONLY | MC_CREAT));
 
     if(fd < 0) {
         mc_state = -1;   /* try the card again next time */
         return 0;
     }
 
-    mcSeek(fd, 0, SEEK_SET);
+    mc_wait(mcSeek(fd, 0, SEEK_SET));
 
-    int wrote = mcWrite(fd, &tmp, sizeof(tmp));
+    int wrote = mc_wait(mcWrite(fd, &tmp, sizeof(tmp)));
 
-    mcClose(fd);
+    mc_wait(mcClose(fd));
 
     if(wrote != (int)sizeof(tmp)) {
         mc_state = -1;

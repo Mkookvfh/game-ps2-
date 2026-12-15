@@ -67,7 +67,7 @@ If you come at the wrong hour, nobody is there. Press **L1** to rest on the spot
 
 ## 🔊 Sound
 
-The game makes its own short tones in code. There are no sound files and no music. Five sounds play on the PS2:
+The game makes its own short tones in code. There are no sound files. The quiet music is also made in code. Five sounds play on the PS2:
 
 - **footsteps** — one soft thud every few steps, faster when you run,
 - **pickup** — a small rise when you take a herb, a lamp or a flower,
@@ -82,13 +82,24 @@ The mixer runs on the EE and sends 22 050 Hz stereo blocks to the SPU2 through `
 
 Sound and rumble have a switch on the title screen: `SOUND ON/OFF` and `RUMBLE ON/OFF`. Up and down choose a row, left and right change an option, Cross confirms. The choices are written to the memory card when a save is on the card, so the next boot keeps them.
 
+## ✨ Spirit lights and movement
+
+- **84 spirit lights**, 12 in each valley. Some need a jump, a double jump or a red mushroom. Catch them one after another to build a light chain.
+- A fully lit valley makes the run faster and the scarf longer.
+- **Cross** again in the air jumps a second time.
+- A **gold arrow** points to the current task.
+- **L1** now passes one game hour a second and stops when the task's hour arrives.
+- Quiet music made in code. The `SOUND` switch turns it off with the other sounds.
+
+The save format is now version 4. A version 3 save does not load.
+
 ## 🕹️ Controls (PS2)
 
 - D‑pad left / right or left stick: walk
 - R1: run
-- Cross: jump
+- Cross: jump, and jump again in the air
 - Circle: talk, pick up a herb, light a lamp, read a gate
-- L1: rest and pass the time
+- L1: hold to pass the time
 - START: save now
 - SELECT: open the field journal
 The pad rumbles for a moment when a task is done, and again when a manual save works or fails. Rumble stays silent when it is switched off.
@@ -124,14 +135,7 @@ The walk pauses while the page is open. SELECT, Cross or Circle closes it.
 
 ## ⏱️ Measured play time
 
-`tests/story_check.c` walks the whole task chain on a PC at run speed, waits for the hours with L1, and counts the frames at 60 frames a second:
-
-```
-frames: 301606  ->  83:46 measured
-waiting for hours: 37:47  walking and talking: 45:59
-```
-
-So the fastest possible walk through the 32 tasks takes about **1 hour 24 minutes**. 46 minutes of that is walking and talking, 38 minutes is waiting for villagers to reach their hour. A player who reads the text, looks around and takes the long route needs about two to three times that, so about **2 to 4 hours**. This is not the 20 to 30 hours of a large game: the chain is long for a homebrew walk, not long for a big title.
+`tests/story_check.c` walks the whole task chain on a PC. With the faster L1 wait the shortest route is now about 12 minutes, not counting the spirit lights. A player who reads the text and hunts the lights takes longer.
 
 ## 🛠️ Build
 

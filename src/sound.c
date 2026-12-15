@@ -144,6 +144,57 @@ void sound_play(int id)
     }
 }
 
+void sound_note(float hz, float seconds, float volume)
+{
+    if(!mix_on)
+        return;
+
+    for(int i=0; i<MAX_VOICES; i++) {
+        Voice *v = &voices[i];
+
+        if(v->on)
+            continue;
+
+        memset(v, 0, sizeof(*v));
+        v->on = 1;
+        v->wave = WAVE_SINE;
+        v->f0 = hz;
+        v->f1 = hz;
+        v->len = seconds;
+        v->vol = volume;
+        return;
+    }
+}
+
+/* A slow pentatonic tune, lower and sparser at night. */
+void sound_music_tick(int night)
+{
+    static const float scale[6] = {
+        261.6f, 293.7f, 329.6f, 392.0f, 440.0f, 523.3f
+    };
+    static const int tune[32] = {
+        0, 2, 3, -1, 4, 3, 2, -1, 1, 2, 4, -1, 3, -1, -1, -1,
+        2, 3, 5, -1, 4, 3, 4, -1, 2, 1, 0, -1, 0, -1, -1, -1
+    };
+    static int wait = 0;
+    static int step = 0;
+
+    if(!mix_on || --wait > 0)
+        return;
+
+    wait = night ? 34 : 24;
+
+    int n = tune[step % 32];
+
+    if(n >= 0)
+        sound_note(scale[n] * (night ? 0.5f : 1.0f), 0.7f, 0.07f);
+
+    if(step % 8 == 0)
+        sound_note(scale[(step / 8) % 2 ? 3 : 0] * 0.5f, 1.4f, 0.06f);
+
+    step++;
+}
+
 /* =========================================
    THE MIXER
    ========================================= */
@@ -269,6 +320,7 @@ void sound_tick(void)
 #include <sifrpc.h>
 #include <loadfile.h>
 #include <audsrv.h>
+#include <sbv_patches.h>
 
 /* audsrv.irx is linked into the ELF by the Makefile. */
 extern unsigned char audsrv_irx[];
@@ -285,7 +337,11 @@ int sound_init(void)
         return 1;
 
     /* libsd drives the SPU2; audsrv sits above it. */
+    SifLoadFileInit();
     SifLoadModule("rom0:LIBSD", 0, NULL);
+
+    /* Retail consoles refuse modules from memory without this patch. */
+    sbv_patch_enable_lmb();
 
     if(SifExecModuleBuffer(audsrv_irx, size_audsrv_irx, 0, NULL, &mod_res) < 0) {
         printf("[Sound] audsrv.irx did not load\n");
@@ -326,10 +382,14 @@ void sound_tick(void)
 
     int bytes = BLOCK_FRAMES * 2 * (int)sizeof(short);
 
-    sound_mix(block, BLOCK_FRAMES);
+    /* Keep about 50 ms queued and never make the frame wait. */
+    for(int i=0; i<2; i++) {
+        if(audsrv_queued() >= bytes * 3 || audsrv_available() < bytes)
+            break;
 
-    audsrv_wait_audio(bytes);
-    audsrv_play_audio((const char *)block, bytes);
+        sound_mix(block, BLOCK_FRAMES);
+        audsrv_play_audio((const char *)block, bytes);
+    }
 }
 
 #endif

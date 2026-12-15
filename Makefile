@@ -1,12 +1,12 @@
 EE_BIN = MueangIsara.elf
 
-EE_OBJS = src/scene3d.o src/story.o src/save.o src/sound.o src/audsrv_irx.o
+EE_OBJS = src/scene3d.o src/story.o src/save.o src/sound.o src/play.o src/audsrv_irx.o
 
 EE_INCS += -I$(GSKIT)/include -Isrc
 
 EE_LDFLAGS += -L$(GSKIT)/lib
 
-EE_LIBS += -lgskit -ldmakit -lpad -lmc -laudsrv -lm -lkernel
+EE_LIBS += -lgskit -ldmakit -lpad -lmc -laudsrv -lpatches -lm -lkernel
 
 .PHONY: all clean
 

@@ -31,6 +31,12 @@ void sound_play(int id);
 /* Sends the next short block to the PS2. Call once a frame. */
 void sound_tick(void);
 
+/* One soft sine note, used by orbs and music. */
+void sound_note(float hz, float seconds, float volume);
+
+/* Quiet valley music. Call once a frame. */
+void sound_music_tick(int night);
+
 /* The mixer alone, used by sound_tick and by the PC check.
    Writes interleaved stereo 16-bit samples. Returns 1 when
    any tone was mixed, 0 when the block is silence. */

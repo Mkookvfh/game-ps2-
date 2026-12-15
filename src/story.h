@@ -108,6 +108,12 @@ int story_ending_active(void);
 const char *story_ending_line(int line);
 void story_ending_clear(void);
 
+/* Timed tasks: 0 = wrong hour, 1 = now is the hour, -1 = no hour */
+int story_quest_ready(void);
+
+/* Where to go next. Returns 0 when there is nothing to point at. */
+int story_objective(float from_x, int *area, float *x);
+
 int story_respawn(float *px, float *py, int *area);
 
 #endif

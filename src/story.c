@@ -697,7 +697,8 @@ const char *story_time_text(void)
 void story_rest(int frames)
 {
     /* L1: sit and let the hours pass faster */
-    time_acc += (float)frames * 0.9f;
+    /* one game hour for each second L1 is held */
+    time_acc += (float)frames * 40.0f;
 
     while(time_acc >= 40.0f) {
         time_acc -= 40.0f;
@@ -848,6 +849,79 @@ int story_quest_progress(void)
         return collect_hits[active_mission];
 
     return 0;
+}
+
+int story_quest_ready(void)
+{
+    if(story_done_count() >= MISSION_COUNT)
+        return -1;
+
+    const Mission *m = &missions[active_mission];
+
+    if(m->type != M_TALK && m->type != M_NIGHT)
+        return -1;
+
+    return hour_now() >= m->from && hour_now() < m->to;
+}
+
+int story_objective(float from_x, int *area, float *x)
+{
+    if(story_done_count() >= MISSION_COUNT)
+        return 0;
+
+    const Mission *m = &missions[active_mission];
+    float best = 1e9f;
+
+    *area = m->area;
+    *x = from_x;
+
+    if(m->type == M_TALK) {
+        const Villager *v = &villagers[m->villager];
+        int now = -1, later = -1;
+
+        for(int s=0; s<3; s++) {
+            const Slot *sl = &v->slot[s];
+
+            if(sl->area != m->area || sl->to <= m->from || sl->from >= m->to)
+                continue;
+
+            if(later < 0)
+                later = s;
+
+            if(hour_now() >= sl->from && hour_now() < sl->to)
+                now = s;
+        }
+
+        if(now < 0)
+            now = later;
+
+        if(now >= 0)
+            *x = v->slot[now].x;
+    }
+    else if(m->type == M_VISIT) {
+        for(int i=0; i<AREA_VIEWS; i++) {
+            float d = fabsf(landmark_x[m->area][i] - from_x);
+
+            if(!(visit_mask[active_mission] & (1 << i)) && d < best) {
+                best = d;
+                *x = landmark_x[m->area][i];
+            }
+        }
+    }
+    else if(m->type == M_COLLECT || m->type == M_GATHER) {
+        for(int i=0; i<prop_count[m->area]; i++) {
+            const PropPose *p = &props[m->area][i];
+            float d = fabsf(p->x - from_x);
+
+            if(!p->taken && (m->type == M_GATHER || p->kind == m->target) &&
+               d < best) {
+                best = d;
+                *x = p->x;
+            }
+        }
+    }
+
+    return 1;
 }
 
 /* =========================================

@@ -1,9 +1,9 @@
 /* =========================================
    MUEANG ISARA - VALLEY WALK
    A 2D side-view nature walk for PS2.
-   No enemies. Five valleys, twelve villagers
-   with daily schedules, eighteen missions,
-   and a sunrise ending.
+   No enemies. Seven valleys, sixteen villagers
+   with daily schedules, thirty two tasks,
+   spirit lights and a sunrise ending.
    ========================================= */
 
 #include <gsKit.h>
@@ -19,6 +19,7 @@
 #include "story.h"
 #include "save.h"
 #include "sound.h"
+#include "play.h"
 
 #define SCREEN_W 640.0f
 #define SCREEN_H 448.0f
@@ -371,6 +372,11 @@ static float camera_x = 0.0f;
 static float world_time = 0.0f;
 
 static int gate_locked_flash = 0;
+
+/* Jumping and waiting */
+static int air_jumps = 0;
+static int coyote = 0;
+static int rest_done = 0;
 
 /* PS2 controller */
 static unsigned char padBuf[256] __attribute__((aligned(64)));
@@ -1464,7 +1470,7 @@ static void draw_player(GSGLOBAL *gs)
          rgbs(20, 30, 24, 0x30));
 
     /* Scarf trail */
-    for(int i=0; i<4; i++) {
+    for(int i=0; i<4 + play_valleys_lit(); i++) {
         float wave = sinf(scarf_time + (float)i * 0.8f) * 2.5f;
         float sx = x - f * (15.0f + (float)i * 6.0f);
         float sy = y - 68.0f + (float)i * 1.5f + wave;
@@ -1574,6 +1580,139 @@ static void draw_leaves(GSGLOBAL *gs)
 
         rect(gs, sx + tilt, y, sx + tilt + 5.0f, y + 2.0f, leaf);
     }
+}
+
+/* =========================================
+   SPIRIT LIGHTS, MUSHROOMS, SPARKLES, GUIDE
+   ========================================= */
+
+static float orb_y(int area, int i, float *wx)
+{
+    float x, h;
+
+    play_orb(area, i, &x, &h);
+    *wx = x;
+
+    return ground_y(x) - h + sinf(world_time * 0.07f + (float)i) * 4.0f;
+}
+
+static void draw_orbs(GSGLOBAL *gs)
+{
+    for(int i=0; i<ORBS_PER_AREA; i++) {
+        float wx;
+        float y = orb_y(cur_area, i, &wx);
+        float sx = wx - camera_x;
+
+        if(play_orb_taken(cur_area, i) || sx < -30.0f || sx > SCREEN_W + 30.0f)
+            continue;
+
+        float pulse = 1.0f + sinf(world_time * 0.15f + (float)i) * 0.18f;
+
+        draw_disc(gs, sx, y, 16.0f * pulse, rgbs(140, 240, 255, 0x18));
+        draw_disc(gs, sx, y, 9.0f * pulse, rgbs(170, 250, 255, 0x40));
+        draw_disc(gs, sx, y, 4.0f, rgb(255, 255, 240));
+    }
+}
+
+static void draw_mushrooms(GSGLOBAL *gs)
+{
+    for(int i=0; i<MUSH_PER_AREA; i++) {
+        float wx = play_mushroom_x(cur_area, i);
+        float sx = wx - camera_x;
+
+        if(wx < 0.0f || sx < -40.0f || sx > SCREEN_W + 40.0f)
+            continue;
+
+        float base = ground_y(wx);
+
+        rect(gs, sx - 6.0f, base - 14.0f, sx + 6.0f, base, rgb(236, 222, 190));
+        tri(gs, sx - 24.0f, base - 12.0f, sx + 24.0f, base - 12.0f,
+            sx, base - 34.0f, rgb(226, 92, 88));
+        rect(gs, sx - 22.0f, base - 16.0f, sx + 22.0f, base - 11.0f,
+             rgb(196, 68, 70));
+        rect(gs, sx - 9.0f, base - 20.0f, sx - 4.0f, base - 16.0f,
+             rgb(250, 240, 220));
+        rect(gs, sx + 5.0f, base - 24.0f, sx + 9.0f, base - 20.0f,
+             rgb(250, 240, 220));
+    }
+}
+
+static void draw_sparks(GSGLOBAL *gs)
+{
+    for(int i=0; i<SPARK_MAX; i++) {
+        const Spark *s = play_spark(i);
+
+        if(s->life <= 0)
+            continue;
+
+        float sx = s->x - camera_x;
+        int a = s->life * 6;
+        u64 c = (s->tone == 0) ? rgbs(170, 250, 255, a)
+              : (s->tone == 1) ? rgbs(255, 224, 120, a)
+                               : rgbs(236, 232, 210, a);
+
+        rect(gs, sx - 2.5f, s->y - 2.5f, sx + 2.5f, s->y + 2.5f, c);
+    }
+}
+
+/* A gold arrow to the task: at the screen edge, or over the target */
+static void draw_guide(GSGLOBAL *gs)
+{
+    int area;
+    float x;
+
+    if(game_state != GAME_PLAY || !story_objective(player_x, &area, &x))
+        return;
+
+    float bob = sinf(world_time * 0.12f) * 5.0f;
+    u64 gold = rgb(255, 214, 90);
+    float sx = x - camera_x;
+    int dir = 0;
+
+    if(area != cur_area)
+        dir = (area > cur_area) ? 1 : -1;
+    else if(sx < 20.0f)
+        dir = -1;
+    else if(sx > SCREEN_W - 20.0f)
+        dir = 1;
+
+    if(dir != 0) {
+        float ax = (dir > 0) ? 614.0f + bob : 26.0f - bob;
+
+        tri(gs, ax, 250.0f, ax - 24.0f * (float)dir, 232.0f,
+            ax - 24.0f * (float)dir, 268.0f, gold);
+
+        if(area != cur_area) {
+            const char *name = story_area_info(area)->name;
+            float w = text_width(name, 1.3f);
+            float tx = (dir > 0) ? 626.0f - w : 14.0f;
+
+            rect(gs, tx - 5.0f, 273.0f, tx + w + 5.0f, 288.0f,
+                 rgbs(10, 16, 14, 0x60));
+            draw_text(gs, name, tx, 276.0f, 1.3f, gold);
+        }
+    }
+    else {
+        float top = ground_y(x) - 140.0f + bob;
+
+        tri(gs, sx - 11.0f, top - 16.0f, sx + 11.0f, top - 16.0f,
+            sx, top, gold);
+    }
+
+    if(story_quest_ready() == 0 && area == cur_area)
+        draw_text_center(gs, "HOLD L1 TO WAIT FOR THE HOUR",
+                         378.0f, 1.4f, gold);
+}
+
+static void draw_combo(GSGLOBAL *gs)
+{
+    char buf[32];
+
+    if(play_combo() < 2)
+        return;
+
+    snprintf(buf, sizeof(buf), "LIGHT CHAIN X%d", play_combo());
+    draw_text_center(gs, buf, 142.0f, 2.0f, rgb(170, 250, 255));
 }
 
 /* =========================================
@@ -1695,6 +1834,7 @@ static void rumble_update(void)
 static void reset_game(void)
 {
     story_init();
+    play_reset();
 
     play_frames = 0;
     autosave_timer = 0;
@@ -1722,6 +1862,7 @@ static void reset_game(void)
 static void enter_area(int area, float spawn_x)
 {
     cur_area = area;
+    play_sparks_clear();
     player_x = spawn_x;
     player_y = support_y(player_x);
     player_vy = 0.0f;
@@ -1748,6 +1889,7 @@ static int do_save(int quiet)
     data.walks = 1;
     data.sound_on = opt_sound;
     data.rumble_on = opt_rumble;
+    play_save_to(data.orbs);
 
     int ok = save_write(&data);
 
@@ -1779,6 +1921,9 @@ static int do_load(void)
 
     if(!story_load_from(&data))
         return 0;
+
+    play_reset();
+    play_load_from(data.orbs);
 
     enter_area(data.area,
                clampf(data.player_x, 30.0f,
@@ -1850,7 +1995,10 @@ static void update_player(InputFrame in)
     player_running = in.run && in.move != 0;
     player_moving = (in.move != 0);
 
-    float speed = player_running ? 4.0f : 2.2f;
+    /* every fully lit valley makes the run a little faster */
+    float speed = player_running
+        ? 5.5f + 0.25f * (float)play_valleys_lit()
+        : 3.0f;
 
     if(in.move != 0) {
         float nx = player_x + (float)in.move * speed;
@@ -1873,9 +2021,25 @@ static void update_player(InputFrame in)
     if(player_x > width - 14.0f)
         player_x = width - 14.0f;
 
-    if(jump_pressed && player_on_ground) {
+    if(player_on_ground) {
+        coyote = 7;
+        air_jumps = 1;
+    }
+    else if(coyote > 0) {
+        coyote--;
+    }
+
+    if(jump_pressed && coyote > 0) {
         player_vy = -9.0f;
         player_on_ground = 0;
+        coyote = 0;
+        sound_note(392.0f, 0.08f, 0.14f);
+    }
+    else if(jump_pressed && air_jumps > 0) {
+        air_jumps--;
+        player_vy = -8.5f;
+        play_burst(player_x, player_y, 2, 8);
+        sound_note(587.0f, 0.09f, 0.14f);
     }
 
     player_vy += 0.55f;
@@ -1890,6 +2054,55 @@ static void update_player(InputFrame in)
     }
     else {
         player_on_ground = 0;
+    }
+
+    /* Mushrooms throw the walker high */
+    if(player_vy >= 0.0f) {
+        for(int i=0; i<MUSH_PER_AREA; i++) {
+            float mx = play_mushroom_x(cur_area, i);
+
+            if(fabsf(player_x - mx) < 24.0f &&
+               player_y >= ground_y(mx) - 30.0f) {
+                player_vy = -13.5f;
+                player_on_ground = 0;
+                coyote = 0;
+                air_jumps = 1;
+                play_burst(mx, ground_y(mx) - 30.0f, 1, 10);
+                sound_note(196.0f, 0.18f, 0.3f);
+                sound_note(294.0f, 0.22f, 0.2f);
+                break;
+            }
+        }
+    }
+
+    /* Spirit lights */
+    for(int i=0; i<ORBS_PER_AREA; i++) {
+        float wx;
+        float oy = orb_y(cur_area, i, &wx);
+
+        if(fabsf(player_x - wx) > 26.0f ||
+           oy < player_y - 96.0f || oy > player_y + 12.0f)
+            continue;
+
+        int chain = play_orb_take(cur_area, i);
+
+        if(chain == 0)
+            continue;
+
+        int step = chain < 12 ? chain : 12;
+
+        play_burst(wx, oy, 0, 12);
+        sound_note(523.3f * powf(2.0f, (float)(step - 1) / 6.0f),
+                   0.22f, 0.28f);
+        rumble_pulse(1, 0, 4);
+
+        if(play_orbs_in(cur_area) == ORBS_PER_AREA) {
+            story_notice_set("VALLEY FULLY LIT! YOU RUN FASTER");
+            play_burst(wx, oy, 1, 48);
+            sound_play(SFX_TASK);
+            rumble_pulse(1, 200, 30);
+            pending_save = 1;
+        }
     }
 
     scarf_time += 0.08f + (player_running ? 0.1f : 0.0f);
@@ -1968,8 +2181,21 @@ static void update_player(InputFrame in)
         gate_locked_flash--;
 
     /* Rest: L1 passes the hours faster */
-    if(in.rest && game_state == GAME_PLAY)
+    if(!in.rest) {
+        rest_done = 0;
+    }
+    else if(!rest_done && game_state == GAME_PLAY) {
+        int before = story_quest_ready();
+
         story_rest(1);
+
+        /* Stop by itself when the hour of the task arrives */
+        if(before == 0 && story_quest_ready() == 1) {
+            rest_done = 1;
+            story_notice_set("IT IS TIME");
+            sound_play(SFX_PICKUP);
+        }
+    }
 }
 
 static void update_camera(void)
@@ -2150,20 +2376,26 @@ static void draw_hud(GSGLOBAL *gs)
     snprintf(buf, sizeof(buf), "PLAY %u:%02u", secs / 60u, secs % 60u);
     draw_text(gs, buf, 252.0f, 50.0f, 1.5f, dim);
 
-    /* Quest panel */
-    panel_box(gs, 384.0f, 14.0f, 626.0f, 182.0f);
+    /* Lights */
+    panel_box(gs, 14.0f, 82.0f, 232.0f, 106.0f);
+    snprintf(buf, sizeof(buf), "LIGHTS %d/%d   ALL %d",
+             play_orbs_in(cur_area), ORBS_PER_AREA, play_orbs_total());
+    draw_text(gs, buf, 26.0f, 89.0f, 1.4f, rgbs(170, 250, 255, 0x80));
 
-    snprintf(buf, sizeof(buf), "TASK %d OF %d",
+    /* Quest panel */
+    panel_box(gs, 384.0f, 14.0f, 626.0f, 132.0f);
+
+    snprintf(buf, sizeof(buf), "TASK %d/%d",
              story_done_count() + (story_ending_active() ? 0 : 1),
              story_total_count());
 
     draw_text(gs, buf, 396.0f, 22.0f, 1.5f, gold);
-    draw_text(gs, story_quest_area(), 396.0f, 40.0f, 1.5f, dim);
+    draw_text(gs, story_quest_area(), 396.0f, 36.0f, 1.2f, dim);
 
-    draw_text_wrap(gs, story_quest_title(), 396.0f, 60.0f, 1.5f,
-                   214.0f, white, 1);
-    draw_text_wrap(gs, story_quest_hint(), 396.0f, 82.0f, 1.25f,
-                   214.0f, soft, 4);
+    draw_text_wrap(gs, story_quest_title(), 396.0f, 50.0f, 1.25f,
+                   222.0f, white, 2);
+    draw_text_wrap(gs, story_quest_hint(), 396.0f, 75.0f, 1.0f,
+                   222.0f, soft, 4);
 
     /* Progress dots for collect and visit tasks */
     int need = story_quest_need();
@@ -2173,23 +2405,23 @@ static void draw_hud(GSGLOBAL *gs)
         for(int i=0; i<need && i<8; i++) {
             float x = 396.0f + (float)i * 16.0f;
 
-            rect(gs, x, 150.0f, x + 10.0f, 160.0f,
+            rect(gs, x, 118.0f, x + 10.0f, 126.0f,
                  i < have ? gold : rgbs(74, 88, 78, 0x76));
         }
     }
 
     /* Controls */
     panel_box(gs, 14.0f, 396.0f, 626.0f, 438.0f);
-    draw_text(gs, "D-PAD WALK   CROSS JUMP   R1 RUN",
+    draw_text(gs, "D-PAD WALK   CROSS JUMP X2   R1 RUN",
               26.0f, 404.0f, 1.4f, soft);
-    draw_text(gs, "CIRCLE TALK   L1 REST   START SAVE   SELECT JOURNAL",
+    draw_text(gs, "CIRCLE TALK   L1 WAIT   START SAVE   SELECT JOURNAL",
               26.0f, 420.0f, 1.4f, soft);
 
     /* Start hint */
     if(hint_timer > 0.0f && game_state == GAME_PLAY) {
         panel_box(gs, 130.0f, 236.0f, 510.0f, 292.0f);
         draw_text_center(gs, "VALLEY WALK", 246.0f, 2.5f, gold);
-        draw_text_center(gs, "FIND THE GLOWING GATES", 274.0f, 1.5f, white);
+        draw_text_center(gs, "CATCH THE LIGHTS - FOLLOW THE GOLD ARROW", 274.0f, 1.5f, white);
     }
 
     /* Dialog */
@@ -2278,9 +2510,12 @@ static void draw_journal(GSGLOBAL *gs)
         snprintf(buf, sizeof(buf), "%d %s", i + 1, story_area_info(i)->name);
         draw_text(gs, buf, 32.0f, y, 1.4f, open ? white : dim);
 
-        snprintf(buf, sizeof(buf), "%d OF %d",
+        snprintf(buf, sizeof(buf), "%d/%d",
                  story_area_task_done(i), story_area_task_total(i));
         draw_text(gs, buf, 196.0f, y, 1.2f, soft);
+
+        snprintf(buf, sizeof(buf), "LIGHTS %d/%d", play_orbs_in(i), ORBS_PER_AREA);
+        draw_text(gs, buf, 44.0f, y + 14.0f, 1.0f, rgbs(170, 250, 255, 0x80));
 
         draw_text(gs, open ? "OPEN" : "LOCKED", 246.0f, y, 1.2f,
                   open ? open_c : shut_c);
@@ -2417,7 +2652,10 @@ static void draw_ending(GSGLOBAL *gs)
 
 int main(void)
 {
-    GSGLOBAL *gs = gsKit_init_global();
+    /* A big one-shot queue: the text is thousands of small sprites
+       and overflowing the default queue corrupts memory. */
+    GSGLOBAL *gs = gsKit_init_global_custom(
+        1536 * 1024, GS_RENDER_QUEUE_PER_POOLSIZE);
 
     if(gs == NULL)
         return 1;
@@ -2456,8 +2694,14 @@ int main(void)
     gs->PSMZ = GS_PSMZ_32;
     gs->ZBuffering = GS_SETTING_OFF;
 
+    gs->PrimAlphaEnable = GS_SETTING_ON;
+
     gsKit_init_screen(gs);
-    gsKit_mode_switch(gs, GS_PERSISTENT);
+    gsKit_mode_switch(gs, GS_ONESHOT);
+
+    /* Real see-through glows, mist and panels */
+    gsKit_set_test(gs, GS_ATEST_OFF);
+    gsKit_set_primalpha(gs, GS_SETREG_ALPHA(0, 1, 0, 1, 0), 0);
 
     save_init();
 
@@ -2523,7 +2767,11 @@ int main(void)
         }
 
         rumble_update();
+        if(game_state != GAME_WON)
+            sound_music_tick(daylight() < 0.45f);
+
         sound_tick();
+        play_tick();
 
         update_camera();
         update_state();
@@ -2555,12 +2803,16 @@ int main(void)
             draw_mist(gs);
             draw_landmarks(gs);
             draw_props(gs);
+            draw_mushrooms(gs);
+            draw_orbs(gs);
             draw_villagers(gs);
             draw_flowers(gs);
             draw_butterflies(gs);
             draw_leaves(gs);
             draw_fireflies(gs);
             draw_player(gs);
+            draw_sparks(gs);
+            draw_guide(gs);
 
             if(game_state == GAME_ENDING)
                 draw_ending(gs);
@@ -2568,13 +2820,14 @@ int main(void)
                 draw_hud(gs);
                 draw_journal(gs);
             }
-            else
+            else {
                 draw_hud(gs);
+                draw_combo(gs);
+            }
         }
 
         gsKit_queue_exec(gs);
         gsKit_sync_flip(gs);
-        gsKit_queue_reset(gs->Per_Queue);
     }
 
     return 0;
