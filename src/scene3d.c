@@ -378,6 +378,13 @@ static int air_jumps = 0;
 static int coyote = 0;
 static int rest_done = 0;
 
+/* Dash and gloom */
+static int dash_prev = 0;
+static int dash_timer = 0;
+static int dash_cool = 0;
+static int dash_air = 1;
+static int hurt_timer = 0;
+
 /* PS2 controller */
 static unsigned char padBuf[256] __attribute__((aligned(64)));
 static struct padButtonStatus pad;
@@ -1450,6 +1457,10 @@ static void draw_villagers(GSGLOBAL *gs)
 
 static void draw_player(GSGLOBAL *gs)
 {
+    /* Flicker while the walker cannot be hurt again */
+    if(hurt_timer > 0 && ((hurt_timer / 4) & 1))
+        return;
+
     float x = player_x - camera_x;
     float y = player_y;
     float f = (float)player_facing;
@@ -1614,6 +1625,38 @@ static void draw_orbs(GSGLOBAL *gs)
     }
 }
 
+static void draw_glooms(GSGLOBAL *gs)
+{
+    for(int i=0; i<GLOOM_PER_AREA; i++) {
+        if(!play_gloom_alive(i))
+            continue;
+
+        float wx = play_gloom_x(cur_area, i, world_time);
+        float sx = wx - camera_x;
+
+        if(sx < -40.0f || sx > SCREEN_W + 40.0f)
+            continue;
+
+        float gy = ground_y(wx);
+        float bob = sinf(world_time * 0.12f + (float)i) * 3.0f;
+        float y = gy - 15.0f + bob;
+        float look = (player_x > wx) ? 3.0f : -3.0f;
+
+        rect(gs, sx - 14.0f, gy - 3.0f, sx + 14.0f, gy + 1.0f,
+             rgbs(10, 10, 20, 0x30));
+        draw_disc(gs, sx, y, 22.0f, rgbs(120, 70, 190, 0x14));
+        draw_disc(gs, sx, y, 15.0f, rgb(44, 36, 72));
+        tri(gs, sx - 13.0f, y - 8.0f, sx - 6.0f, y - 14.0f, sx - 11.0f, y - 25.0f,
+            rgb(44, 36, 72));
+        tri(gs, sx + 13.0f, y - 8.0f, sx + 6.0f, y - 14.0f, sx + 11.0f, y - 25.0f,
+            rgb(44, 36, 72));
+        rect(gs, sx - 8.0f + look, y - 5.0f, sx - 3.0f + look, y + 1.0f,
+             rgb(255, 232, 120));
+        rect(gs, sx + 3.0f + look, y - 5.0f, sx + 8.0f + look, y + 1.0f,
+             rgb(255, 232, 120));
+    }
+}
+
 static void draw_mushrooms(GSGLOBAL *gs)
 {
     for(int i=0; i<MUSH_PER_AREA; i++) {
@@ -1729,6 +1772,7 @@ typedef struct {
     int down;
     int save;
     int journal;
+    int dash;
 } InputFrame;
 
 static InputFrame read_input(void)
@@ -1744,6 +1788,7 @@ static InputFrame read_input(void)
     in.down = 0;
     in.save = 0;
     in.journal = 0;
+    in.dash = 0;
 
     if(pad_ready && padGetState(0,0) == PAD_STATE_STABLE) {
         if(!analog_requested) {
@@ -1788,6 +1833,9 @@ static InputFrame read_input(void)
 
             if(!(pad.btns & PAD_SELECT))
                 in.journal = 1;
+
+            if(!(pad.btns & PAD_SQUARE))
+                in.dash = 1;
         }
     }
 
@@ -1863,6 +1911,8 @@ static void enter_area(int area, float spawn_x)
 {
     cur_area = area;
     play_sparks_clear();
+    play_gloom_reset();
+    dash_timer = 0;
     player_x = spawn_x;
     player_y = support_y(player_x);
     player_vy = 0.0f;
@@ -2013,6 +2063,41 @@ static void update_player(InputFrame in)
         walk_anim *= 0.85f;
     }
 
+    /* Square: a short fast dash. One in the air until you land. */
+    int dash_pressed = in.dash && !dash_prev;
+
+    dash_prev = in.dash;
+
+    if(dash_cool > 0)
+        dash_cool--;
+
+    if(player_on_ground)
+        dash_air = 1;
+
+    if(dash_pressed && dash_cool == 0 && dash_timer == 0 &&
+       (player_on_ground || dash_air)) {
+        if(!player_on_ground)
+            dash_air = 0;
+
+        dash_timer = 10;
+        dash_cool = 36;
+        sound_note(330.0f, 0.09f, 0.16f);
+    }
+
+    if(dash_timer > 0) {
+        float nx = player_x + (float)player_facing * 10.5f;
+
+        dash_timer--;
+
+        if(support_y(nx) >= player_y - 24.0f)
+            player_x = nx;
+
+        if(!player_on_ground)
+            player_vy = 0.0f;
+
+        play_burst(player_x - (float)player_facing * 14.0f, player_y - 24.0f, 2, 2);
+    }
+
     float width = area_width();
 
     if(player_x < 14.0f)
@@ -2072,6 +2157,56 @@ static void update_player(InputFrame in)
                 sound_note(294.0f, 0.22f, 0.2f);
                 break;
             }
+        }
+    }
+
+    /* Gloom: stomp it from above, or dash through it */
+    if(hurt_timer > 0)
+        hurt_timer--;
+
+    for(int i=0; i<GLOOM_PER_AREA; i++) {
+        if(!play_gloom_alive(i))
+            continue;
+
+        float gx = play_gloom_x(cur_area, i, world_time);
+        float gy = ground_y(gx);
+
+        if(fabsf(player_x - gx) > 26.0f)
+            continue;
+
+        int stomp = player_vy > 0.0f && player_y <= gy - 14.0f &&
+                    player_y >= gy - 46.0f;
+
+        if(stomp || dash_timer > 0) {
+            play_gloom_kill(i);
+            play_combo_bump();
+            play_burst(gx, gy - 15.0f, 1, 18);
+            sound_note(784.0f, 0.12f, 0.25f);
+            sound_note(1046.0f, 0.18f, 0.2f);
+            rumble_pulse(1, 90, 6);
+
+            if(stomp) {
+                player_vy = -10.0f;
+                player_on_ground = 0;
+                coyote = 0;
+                air_jumps = 1;
+            }
+        }
+        else if(hurt_timer == 0 && player_y > gy - 24.0f) {
+            float dir = (player_x < gx) ? -1.0f : 1.0f;
+            float nx = player_x + dir * 44.0f;
+
+            hurt_timer = 70;
+            player_vy = -6.0f;
+            player_on_ground = 0;
+
+            if(support_y(nx) >= player_y - 24.0f)
+                player_x = nx;
+
+            play_combo_reset();
+            play_burst(player_x, player_y - 30.0f, 2, 10);
+            sound_note(147.0f, 0.25f, 0.3f);
+            rumble_pulse(1, 160, 12);
         }
     }
 
@@ -2377,9 +2512,10 @@ static void draw_hud(GSGLOBAL *gs)
     draw_text(gs, buf, 252.0f, 50.0f, 1.5f, dim);
 
     /* Lights */
-    panel_box(gs, 14.0f, 82.0f, 232.0f, 106.0f);
-    snprintf(buf, sizeof(buf), "LIGHTS %d/%d   ALL %d",
-             play_orbs_in(cur_area), ORBS_PER_AREA, play_orbs_total());
+    panel_box(gs, 14.0f, 82.0f, 306.0f, 106.0f);
+    snprintf(buf, sizeof(buf), "LIGHTS %d/%d  ALL %d  GLOOM %d",
+             play_orbs_in(cur_area), ORBS_PER_AREA, play_orbs_total(),
+             play_gloom_kills());
     draw_text(gs, buf, 26.0f, 89.0f, 1.4f, rgbs(170, 250, 255, 0x80));
 
     /* Quest panel */
@@ -2412,7 +2548,7 @@ static void draw_hud(GSGLOBAL *gs)
 
     /* Controls */
     panel_box(gs, 14.0f, 396.0f, 626.0f, 438.0f);
-    draw_text(gs, "D-PAD WALK   CROSS JUMP X2   R1 RUN",
+    draw_text(gs, "D-PAD WALK  CROSS JUMP X2  SQUARE DASH  R1 RUN",
               26.0f, 404.0f, 1.4f, soft);
     draw_text(gs, "CIRCLE TALK   L1 WAIT   START SAVE   SELECT JOURNAL",
               26.0f, 420.0f, 1.4f, soft);
@@ -2421,7 +2557,7 @@ static void draw_hud(GSGLOBAL *gs)
     if(hint_timer > 0.0f && game_state == GAME_PLAY) {
         panel_box(gs, 130.0f, 236.0f, 510.0f, 292.0f);
         draw_text_center(gs, "VALLEY WALK", 246.0f, 2.5f, gold);
-        draw_text_center(gs, "CATCH THE LIGHTS - FOLLOW THE GOLD ARROW", 274.0f, 1.5f, white);
+        draw_text_center(gs, "CATCH THE LIGHTS - STOMP THE GLOOM", 274.0f, 1.5f, white);
     }
 
     /* Dialog */
@@ -2805,6 +2941,7 @@ int main(void)
             draw_props(gs);
             draw_mushrooms(gs);
             draw_orbs(gs);
+            draw_glooms(gs);
             draw_villagers(gs);
             draw_flowers(gs);
             draw_butterflies(gs);

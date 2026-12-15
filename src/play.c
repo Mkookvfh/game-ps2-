@@ -51,8 +51,43 @@ float play_mushroom_x(int area, int index)
     return -1000.0f;
 }
 
+static int gloom_alive[GLOOM_PER_AREA] = {1, 1, 1};
+static int gloom_kills = 0;
+
+float play_gloom_x(int area, int i, float t)
+{
+    static const float where[GLOOM_PER_AREA] = {0.18f, 0.62f, 0.82f};
+
+    return story_area_info(area)->width * where[i] +
+           sinf(t * 0.012f + (float)i * 2.1f) * 130.0f;
+}
+
+int play_gloom_alive(int i) { return gloom_alive[i]; }
+void play_gloom_kill(int i) { if(gloom_alive[i]) { gloom_alive[i] = 0; gloom_kills++; } }
+int play_gloom_kills(void) { return gloom_kills; }
+
+void play_gloom_reset(void)
+{
+    for(int i=0; i<GLOOM_PER_AREA; i++)
+        gloom_alive[i] = 1;
+}
+
+void play_combo_bump(void)
+{
+    combo++;
+    combo_timer = COMBO_FRAMES;
+}
+
+void play_combo_reset(void)
+{
+    combo = 0;
+    combo_timer = 0;
+}
+
 void play_reset(void)
 {
+    gloom_kills = 0;
+    play_gloom_reset();
     memset(taken, 0, sizeof(taken));
     play_sparks_clear();
     combo = 0;

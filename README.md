@@ -89,6 +89,8 @@ Sound and rumble have a switch on the title screen: `SOUND ON/OFF` and `RUMBLE O
 - **Cross** again in the air jumps a second time.
 - A **gold arrow** points to the current task.
 - **L1** now passes one game hour a second and stops when the task's hour arrives.
+- **Square** dashes forward (once in the air until you land).
+- **Gloom**: small dark spirits patrol each valley, three in each. Jump on one or dash through it to clear it and keep your light chain going. Touching one from the side knocks you back and breaks the chain. It never ends the walk. They return when you enter a valley.
 - Quiet music made in code. The `SOUND` switch turns it off with the other sounds.
 
 The save format is now version 4. A version 3 save does not load.
@@ -98,6 +100,7 @@ The save format is now version 4. A version 3 save does not load.
 - D‑pad left / right or left stick: walk
 - R1: run
 - Cross: jump, and jump again in the air
+- Square: dash
 - Circle: talk, pick up a herb, light a lamp, read a gate
 - L1: hold to pass the time
 - START: save now
@@ -161,6 +164,9 @@ cd /tmp && ./story_check
 
 gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc tests/save_check.c src/save.c src/story.c -lm -o /tmp/save_check
 cd /tmp && ./save_check
+
+gcc -std=gnu99 -DSAVE_HOST_TEST -Isrc tests/play_check.c src/play.c src/story.c src/save.c -lm -o /tmp/play_check
+/tmp/play_check
 
 gcc -std=gnu99 -O1 -DSOUND_HOST_TEST -I. -Isrc tests/sound_check.c src/sound.c -lm -o /tmp/sound_check
 /tmp/sound_check
