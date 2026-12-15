@@ -1277,20 +1277,28 @@ static const char *const spr_legs_idle[SPR_LEGS_H] = {
     "..6666..6666.."
 };
 
-/* left leg forward */
+/* legs apart: the walker is in the middle of a step */
 static const char *const spr_legs_a[SPR_LEGS_H] = {
-    "...5555.555...",
-    "...5555.555...",
-    "...6666.666...",
-    "...6666.666..."
+    "..5555..5555..",
+    "..5555..5555..",
+    ".6666....6666.",
+    ".6666....6666."
 };
 
-/* left leg back */
+/* legs together: the walker brings the feet in */
 static const char *const spr_legs_b[SPR_LEGS_H] = {
+    "....55555.....",
+    "....55555.....",
+    "....66666.....",
+    "....66666....."
+};
+
+/* both feet off the ground */
+static const char *const spr_legs_jump[SPR_LEGS_H] = {
     "...55555555...",
-    "...55555555...",
-    "...66666666...",
-    "...66666666..."
+    "..5555..5555..",
+    ".6666....6666.",
+    ".666......666."
 };
 
 /* Draw the pixel figure. cx is the middle, base is the ground line. */
@@ -1442,10 +1450,13 @@ static void draw_player(GSGLOBAL *gs)
         rect(gs, sx - 3.0f, sy, sx + 3.0f, sy + 5.0f, pal[6]);
     }
 
-    /* Two walk frames and one standing frame */
+    /* Standing, walking and jumping frames */
     const char *const *legs = spr_legs_idle;
 
-    if(player_moving && player_on_ground) {
+    if(!player_on_ground) {
+        legs = spr_legs_jump;
+    }
+    else if(player_moving) {
         int step = ((int)(walk_anim * 0.35f)) & 1;
 
         legs = step ? spr_legs_a : spr_legs_b;

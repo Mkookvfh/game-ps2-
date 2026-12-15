@@ -126,11 +126,6 @@ static void load_mc_modules(void)
 
 int save_init(void)
 {
-    int type = 0;
-    int free_blocks = 0;
-    int format = 0;
-    int ret = 0;
-
     if(mc_state >= 0)
         return mc_state;
 
@@ -143,13 +138,29 @@ int save_init(void)
         }
     }
 
-    mcGetInfo(0, 0, &type, &free_blocks, &format);
-    mcSync(0, NULL, &ret);
-
-    /* 0 = same card, -1 = formatted card. Lower = no card. */
-    mc_state = (ret >= -1) ? 1 : 0;
+    /* A card may or may not be in the slot. The first real file call
+       below reports that better than a card info query. */
+    mc_state = 1;
 
     return mc_state;
+}
+
+/* The save needs its own folder. An existing folder is fine. */
+static void ensure_folder(void)
+{
+    mcMkDir(0, 0, SAVE_SLOT_FOLDER);
+}
+
+static int icon_exists(void)
+{
+    int fd = mcOpen(0, 0, ICON_PATH, O_RDONLY);
+
+    if(fd < 0)
+        return 0;
+
+    mcClose(fd);
+
+    return 1;
 }
 
 static int write_icon(void)
@@ -240,6 +251,8 @@ int save_write(const SaveData *data)
     if(!save_init())
         return 0;
 
+    ensure_folder();
+
     tmp.magic = SAVE_MAGIC;
     tmp.version = SAVE_VERSION;
     tmp.bytes = (unsigned int)sizeof(SaveData);
@@ -259,7 +272,9 @@ int save_write(const SaveData *data)
     if(wrote != (int)sizeof(tmp))
         return 0;
 
-    write_icon();
+    /* The browser icon is written once, not on every save. */
+    if(!icon_exists())
+        write_icon();
 
     return 1;
 }

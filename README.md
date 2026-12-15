@@ -22,7 +22,7 @@ Each valley has its own ground, colours and trail. Walk off the right side of a 
 
 ## 💾 Save to the memory card
 
-Progress is saved on the PlayStation 2 memory card in **port 1, slot 1**. The game writes one small save folder, `BESLES-00001MUEANG`, with `save.dat` and `icon.sys` inside.
+Progress is saved on the PlayStation 2 memory card in **port 1, slot 1**. The game makes its own folder, `BESLES-00001MUEANG`, with `save.dat` and `icon.sys` inside. The folder and the icon file are written once; later saves only rewrite `save.dat`.
 
 The save holds everything that matters:
 
@@ -123,7 +123,7 @@ The check validates every task, walks the full chain and round-trips the save st
 
 ## 📁 Layout
 
-- `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, 2D pixel sprites for the walker and the villagers (14x22 pixels, three leg frames), bitmap font, title screen and HUD.
+- `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, 2D pixel sprites for the walker and the villagers (14x22 pixels, four leg frames: standing, two walk frames and a jump), bitmap font, title screen and HUD.
 - `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 32 tasks and the ending text.
 - `src/save.c`, `src/save.h` — the save struct that both sides use, the checksum and the memory card file.
 - `tests/story_check.c` — host check for content, the task chain and the save format.
