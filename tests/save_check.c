@@ -162,6 +162,16 @@ int main(void)
     check(story_load_from(&back) == 1, "story accepts it");
     check(story_day() == 3 && story_area() == 2, "story state matches the file");
 
+    /* 10. The sound and rumble choices travel in the save */
+    d = make_save();
+    d.sound_on = 0;
+    d.rumble_on = 0;
+
+    check(save_write(&d) == 1, "a save with sound and rumble off is written");
+    check(save_read(&back) == 1, "and read back");
+    check(back.sound_on == 0 && back.rumble_on == 0,
+          "the sound and rumble choices come back");
+
     printf("\n%s\n", fails ? "SAVE CHECKS FAILED" : "ALL SAVE CHECKS PASS");
 
     return fails ? 1 : 0;

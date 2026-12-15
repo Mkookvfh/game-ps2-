@@ -12,7 +12,7 @@
 #include "story.h"
 
 #define SAVE_MAGIC   0x3141534Du   /* "MSA1" */
-#define SAVE_VERSION 2u
+#define SAVE_VERSION 3u
 
 #define SAVE_SLOT_FOLDER "BESLES-00001MUEANG"
 #define SAVE_FILE_NAME   "save.dat"
@@ -34,6 +34,10 @@ typedef struct {
     int collect[MISSION_COUNT];
     int landmark[AREA_COUNT][AREA_VIEWS];
     unsigned char prop_taken[AREA_COUNT][PROP_MAX];
+
+    /* Options, kept in the save so the card remembers them */
+    int sound_on;    /* 1 = sound on, 0 = muted */
+    int rumble_on;   /* 1 = pad rumble on */
 
     /* Walk state */
     float player_x;

@@ -466,6 +466,7 @@ static int ending = 0;
 static int ending_page = 0;
 static int seen_ending = 0;
 static int save_wanted = 0;
+static int pickup_wanted = 0;
 
 static const char *ending_lines[8] = {
     "THE SEVEN VALLEYS WAKE",
@@ -565,6 +566,7 @@ void story_init(void)
     ending_page = 0;
     seen_ending = 0;
     save_wanted = 0;
+    pickup_wanted = 0;
 
     last_px = 0.0f;
     last_py = 0.0f;
@@ -898,6 +900,16 @@ int story_take_save_flag(void)
     return 1;
 }
 
+int story_take_pickup_flag(void)
+{
+    if(!pickup_wanted)
+        return 0;
+
+    pickup_wanted = 0;
+
+    return 1;
+}
+
 int story_interact(void)
 {
     const Mission *m = NULL;
@@ -923,6 +935,7 @@ int story_interact(void)
 
         p->taken = 1;
         collect_hits[active_mission]++;
+        pickup_wanted = 1;
 
         set_notice("PICKED UP");
         dialog_timer = 0;
@@ -1174,6 +1187,7 @@ int story_load_from(const SaveData *data)
     ending = 0;
     ending_page = 0;
     save_wanted = 0;
+    pickup_wanted = 0;
     dialog_timer = 0;
     notice_timer = 0;
 

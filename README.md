@@ -30,7 +30,8 @@ The save holds everything that matters:
 - the day, the hour and the minutes,
 - the task you are on and every task you finished,
 - the gates you touched and the herbs, lamps and flowers you took,
-- your measured play time.
+- your measured play time,
+- your sound and rumble choices.
 
 When it saves:
 
@@ -64,6 +65,23 @@ Sixteen villagers live in the valleys. Each one has three time slots of his or h
 
 If you come at the wrong hour, nobody is there. Press **L1** to rest on the spot and let the hours pass. The name and the current activity of a villager show above them when you come close.
 
+## 🔊 Sound
+
+The game makes its own short tones in code. There are no sound files and no music. Five sounds play on the PS2:
+
+- **footsteps** — one soft thud every few steps, faster when you run,
+- **pickup** — a small rise when you take a herb, a lamp or a flower,
+- **task done** — two clear notes after a finished task,
+- **saved** — a short rising pair when START writes the card,
+- **save failed** — a low buzz when the card write fails,
+- plus the pad rumbles for a task and for a manual save, unless rumble is off.
+
+Autosave makes no sound, so it never covers a dialog.
+
+The mixer runs on the EE and sends 22 050 Hz stereo blocks to the SPU2 through `audsrv`. The `audsrv.irx` module is built into the ELF by the Makefile, so the game needs no extra file on the card or the disc. If the audio driver does not start, the game prints one line and plays without sound. It does not stop.
+
+Sound and rumble have a switch on the title screen: `SOUND ON/OFF` and `RUMBLE ON/OFF`. Up and down choose a row, left and right change an option, Cross confirms. The choices are written to the memory card when a save is on the card, so the next boot keeps them.
+
 ## 🕹️ Controls (PS2)
 
 - D‑pad left / right or left stick: walk
@@ -73,7 +91,9 @@ If you come at the wrong hour, nobody is there. Press **L1** to rest on the spot
 - L1: rest and pass the time
 - START: save now
 - SELECT: open the field journal
-The pad rumbles for a moment when a task is done, and again when a manual save works or fails.
+The pad rumbles for a moment when a task is done, and again when a manual save works or fails. Rumble stays silent when it is switched off.
+
+Title screen: up and down choose a row, left and right change `SOUND` or `RUMBLE`, Cross confirms `CONTINUE`, `NEW WALK` or an option.
 
 ## 🎯 Tasks, on‑screen text and ending
 
@@ -127,7 +147,7 @@ cd game-ps2-
 make
 ```
 
-`make` needs the PS2DEV SDK and gsKit (`$PS2SDK`, `$GSKIT`). The build links `libmc` for the memory card and makes `MueangIsara.elf`. Run it on a PS2 or in PCSX2.
+`make` needs the PS2DEV SDK and gsKit (`$PS2SDK`, `$GSKIT`). The build links `libmc` for the memory card and `libaudsrv` for the sound, builds `audsrv.irx` into the ELF with `bin2c`, and makes `MueangIsara.elf`. Run it on a PS2 or in PCSX2.
 
 ### Host check for the story and the save format
 
@@ -137,17 +157,24 @@ cd /tmp && ./story_check
 
 gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc tests/save_check.c src/save.c src/story.c -lm -o /tmp/save_check
 cd /tmp && ./save_check
+
+gcc -std=gnu99 -O1 -DSOUND_HOST_TEST -I. -Isrc tests/sound_check.c src/sound.c -lm -o /tmp/sound_check
+/tmp/sound_check
 ```
 
-The first check validates every task, walks the full chain and round-trips the save struct. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
+The first check validates every task, walks the full chain and round-trips the save struct. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version, and checks that the sound and rumble choices come back. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
+
+The third check runs the sound mixer with no PS2 audio: it plays each sound, measures its length and its level, and checks that the off switch gives silence and cuts the tones. It cannot hear anything: the real PS2 output is not tested here.
 
 ## 📁 Layout
 
 - `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, 2D pixel sprites for the walker and the villagers (14x22 pixels, four leg frames: standing, two walk frames and a jump), bitmap font, title screen and HUD.
 - `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 32 tasks and the ending text.
 - `src/save.c`, `src/save.h` — the save struct that both sides use, the checksum and the memory card file.
+- `src/sound.c`, `src/sound.h` — the five tones, the small mixer, the off switch and the audsrv hook to the SPU2.
 - `tests/story_check.c` — host check for content and the task chain.
 - `tests/save_check.c` — host check for a missing card, a full card, a damaged file and another version.
+- `tests/sound_check.c` — host check for the mixer, the tone lengths and the off switch.
 - `screenshots/` — frames taken from a software renderer, not from a real PS2.
 - `src/world.c`, `src/world.h` — old city/era data, not used by the current build.
 - `.github/workflows/build.yml` — PS2 ELF build.

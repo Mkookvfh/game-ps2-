@@ -101,6 +101,9 @@ void story_notice_set(const char *text);
 /* Set when progress changed and should reach the memory card. */
 int story_take_save_flag(void);
 
+/* Set when the last action picked up a herb, lamp or flower. */
+int story_take_pickup_flag(void);
+
 int story_ending_active(void);
 const char *story_ending_line(int line);
 void story_ending_clear(void);

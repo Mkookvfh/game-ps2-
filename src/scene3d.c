@@ -18,6 +18,7 @@
 
 #include "story.h"
 #include "save.h"
+#include "sound.h"
 
 #define SCREEN_W 640.0f
 #define SCREEN_H 448.0f
@@ -335,10 +336,18 @@ static int up_prev = 0;
 static int down_prev = 0;
 static int start_prev = 0;
 static int select_prev = 0;
+static int move_prev = 0;
+
+/* Frames until the next footstep */
+static int step_timer = 0;
 
 /* Set when a card write failed: autosave stops until START tries again. */
 static int save_broken = 0;
 static int pending_save = 0;
+
+/* Options: kept in the save file */
+static int opt_sound = 1;
+static int opt_rumble = 1;
 
 /* Rumble pulses */
 static int rumble_timer = 0;
@@ -1651,6 +1660,9 @@ static InputFrame frame_input;
 
 static void rumble_pulse(int small, int large, int frames)
 {
+    if(!opt_rumble)
+        return;
+
     rumble_small = small;
     rumble_large = large;
     rumble_timer = frames;
@@ -1734,6 +1746,8 @@ static int do_save(int quiet)
     data.player_facing = player_facing > 0 ? 1 : -1;
     data.play_frames = play_frames;
     data.walks = 1;
+    data.sound_on = opt_sound;
+    data.rumble_on = opt_rumble;
 
     int ok = save_write(&data);
 
@@ -1745,10 +1759,12 @@ static int do_save(int quiet)
     if(ok) {
         story_notice_set("SAVED TO MEMORY CARD");
         rumble_pulse(1, 120, 10);
+        sound_play(SFX_SAVE_OK);
     }
     else {
         story_notice_set("SAVE FAILED - CHECK CARD IN PORT 1");
         rumble_pulse(1, 220, 24);
+        sound_play(SFX_SAVE_FAIL);
     }
 
     return ok;
@@ -1773,6 +1789,11 @@ static int do_load(void)
     autosave_timer = 0;
     cross_prev = 1;
 
+    /* The card holds the sound and rumble choices. */
+    opt_sound = data.sound_on ? 1 : 0;
+    opt_rumble = data.rumble_on ? 1 : 0;
+    sound_set_enabled(opt_sound);
+
     game_state = GAME_PLAY;
     hint_timer = 120.0f;
 
@@ -1788,6 +1809,34 @@ static void new_walk(void)
     reset_game();
     game_state = GAME_PLAY;
     story_notice_set("NEW WALK");
+}
+
+/* The title has four rows: CONTINUE, NEW WALK, SOUND, RUMBLE. */
+static void title_toggle(int row)
+{
+    if(row == 2) {
+        opt_sound = !opt_sound;
+        sound_set_enabled(opt_sound);
+
+        if(opt_sound)
+            sound_play(SFX_PICKUP);
+    }
+    else if(row == 3) {
+        opt_rumble = !opt_rumble;
+
+        if(opt_rumble)
+            rumble_pulse(1, 140, 12);
+    }
+    else {
+        return;
+    }
+
+    /* Keep the card in step, so CONTINUE brings the choice back. */
+    if(title_has_save) {
+        boot_save.sound_on = opt_sound;
+        boot_save.rumble_on = opt_rumble;
+        save_write(&boot_save);
+    }
 }
 
 static void update_player(InputFrame in)
@@ -1875,9 +1924,24 @@ static void update_player(InputFrame in)
         printf("[Valley Walk] Caught by the river\n");
     }
 
+    /* Footsteps: one soft thud every few frames, faster at a run */
+    if(player_moving && player_on_ground && !over_river(player_x)) {
+        if(--step_timer <= 0) {
+            step_timer = player_running ? 11 : 18;
+            sound_play(SFX_STEP);
+        }
+    }
+    else {
+        step_timer = 8;
+    }
+
     /* Talk, pick up, read a gate */
-    if(talk_pressed && game_state == GAME_PLAY)
+    if(talk_pressed && game_state == GAME_PLAY) {
         story_interact();
+
+        if(story_take_pickup_flag())
+            sound_play(SFX_PICKUP);
+    }
 
     /* Area gates at both ends of the trail */
     if(game_state == GAME_PLAY) {
@@ -1964,25 +2028,41 @@ static void update_state(void)
 
     if(game_state == GAME_TITLE) {
         InputFrame in = frame_input;
+        int first = title_has_save ? 0 : 1;
+        int rows = 4;
 
-        if(title_has_save) {
-            if(in.up && !up_prev)
-                title_choice = 0;
+        if(in.up && !up_prev) {
+            title_choice--;
 
-            if(in.down && !down_prev)
-                title_choice = 1;
+            if(title_choice < first)
+                title_choice = rows - 1;
         }
-        else {
-            title_choice = 1;
+
+        if(in.down && !down_prev) {
+            title_choice++;
+
+            if(title_choice >= rows)
+                title_choice = first;
         }
+
+        if(title_choice < first)
+            title_choice = first;
 
         up_prev = in.up;
         down_prev = in.down;
 
+        /* Left and right change the two options */
+        if(in.move != 0 && move_prev == 0 && title_choice >= 2)
+            title_toggle(title_choice);
+
+        move_prev = in.move;
+
         if(in.jump && !cross_prev) {
             cross_prev = 1;
 
-            if(title_choice == 0 && title_has_save) {
+            if(title_choice == 2 || title_choice == 3)
+                title_toggle(title_choice);
+            else if(title_choice == 0 && title_has_save) {
                 if(!do_load())
                     new_walk();
             }
@@ -2262,12 +2342,12 @@ static void draw_title(GSGLOBAL *gs)
     char buf[64];
 
     rect(gs, 0.0f, 0.0f, SCREEN_W, SCREEN_H, rgbs(8, 14, 22, 0x48));
-    panel_box(gs, 80.0f, 84.0f, 560.0f, 380.0f);
+    panel_box(gs, 80.0f, 76.0f, 560.0f, 420.0f);
 
-    draw_text_center(gs, "MUEANG ISARA", 118.0f, 4.0f, gold);
-    draw_text_center(gs, "VALLEY WALK", 176.0f, 2.0f, white);
+    draw_text_center(gs, "MUEANG ISARA", 100.0f, 4.0f, gold);
+    draw_text_center(gs, "VALLEY WALK", 156.0f, 2.0f, white);
     draw_text_center(gs, "SEVEN VALLEYS - SIXTEEN VILLAGERS - THIRTY TWO TASKS",
-                     210.0f, 1.25f, soft);
+                     188.0f, 1.2f, soft);
 
     if(title_has_save) {
         unsigned int secs = boot_save.play_frames / 60u;
@@ -2276,24 +2356,30 @@ static void draw_title(GSGLOBAL *gs)
                  boot_save.day, boot_save.minutes / 60,
                  boot_save.minutes % 60, secs / 60u, secs % 60u);
 
-        draw_text_center(gs, buf, 250.0f, 1.5f,
+        draw_text_center(gs, buf, 216.0f, 1.5f,
                          title_choice == 0 ? gold : dim);
-        draw_text_center(gs, "NEW WALK", 278.0f, 1.5f,
-                         title_choice == 1 ? gold : dim);
-        draw_text_center(gs, "UP AND DOWN TO CHOOSE", 318.0f, 1.2f, dim);
     }
     else {
-        draw_text_center(gs, "NEW WALK", 250.0f, 1.5f, gold);
-        draw_text_center(gs, "PROGRESS IS SAVED ON THE MEMORY CARD", 286.0f, 1.2f, soft);
+        draw_text_center(gs, "NO SAVE ON THE CARD YET", 216.0f, 1.2f, dim);
     }
 
     if(boot_save_state == SAVE_STATE_BROKEN) {
         draw_text_center(gs, "SAVE FILE DAMAGED - A NEW WALK REPLACES IT",
-                         308.0f, 1.2f, rgbs(238, 158, 128, 0x80));
+                         240.0f, 1.2f, rgbs(238, 158, 128, 0x80));
     }
 
-    draw_text_center(gs, "MEMORY CARD IN PORT 1 - SLOT 1", 344.0f, 1.2f, dim);
-    draw_text_center(gs, "PRESS CROSS", 366.0f, 1.4f, white);
+    draw_text_center(gs, "NEW WALK", 268.0f, 1.5f,
+                     title_choice == 1 ? gold : dim);
+
+    draw_text_center(gs, opt_sound ? "SOUND  ON" : "SOUND  OFF",
+                     302.0f, 1.5f, title_choice == 2 ? gold : dim);
+    draw_text_center(gs, opt_rumble ? "RUMBLE  ON" : "RUMBLE  OFF",
+                     328.0f, 1.5f, title_choice == 3 ? gold : dim);
+
+    draw_text_center(gs, "UP AND DOWN TO CHOOSE - LEFT AND RIGHT TO CHANGE",
+                     360.0f, 1.1f, soft);
+    draw_text_center(gs, "MEMORY CARD IN PORT 1 - SLOT 1", 382.0f, 1.1f, dim);
+    draw_text_center(gs, "PRESS CROSS", 400.0f, 1.4f, white);
 }
 
 static void draw_ending(GSGLOBAL *gs)
@@ -2375,9 +2461,19 @@ int main(void)
 
     save_init();
 
+    if(!sound_init())
+        printf("[Valley Walk] No sound\n");
+
     boot_save_state = save_state();
     title_has_save = (boot_save_state == SAVE_STATE_OK) && save_read(&boot_save);
     title_choice = title_has_save ? 0 : 1;
+
+    if(title_has_save) {
+        opt_sound = boot_save.sound_on ? 1 : 0;
+        opt_rumble = boot_save.rumble_on ? 1 : 0;
+    }
+
+    sound_set_enabled(opt_sound);
 
     reset_game();
     game_state = GAME_TITLE;
@@ -2422,10 +2518,12 @@ int main(void)
             if(story_done_count() != last_done_count) {
                 last_done_count = story_done_count();
                 rumble_pulse(1, 190, 18);
+                sound_play(SFX_TASK);
             }
         }
 
         rumble_update();
+        sound_tick();
 
         update_camera();
         update_state();
