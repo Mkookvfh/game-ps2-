@@ -81,6 +81,14 @@ int story_quest_need(void);
 int story_done_count(void);
 int story_total_count(void);
 
+/* Task list for the field journal */
+int story_task_count(void);
+const char *story_task_title_at(int index);
+int story_task_done_at(int index);
+int story_task_area_at(int index);
+int story_area_task_done(int area);
+int story_area_task_total(int area);
+
 int story_interact(void);
 const char *story_dialog(void);
 int story_dialog_active(void);

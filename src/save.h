@@ -44,19 +44,33 @@ typedef struct {
     unsigned int check;      /* checksum of every field above */
 } SaveData;
 
+/* What is on the card */
+#define SAVE_STATE_NONE   0   /* no card, or no save file */
+#define SAVE_STATE_OK     1   /* one good save file */
+#define SAVE_STATE_BROKEN 2   /* a save file is there but unusable */
+
 unsigned int save_checksum(const SaveData *data);
 
 /* Memory card setup. Returns 1 when a card answers. */
 int save_init(void);
 
+/* Returns SAVE_STATE_* for the save on the card. */
+int save_state(void);
+
 /* Returns 1 when a readable save file is on the card. */
 int save_present(void);
 
-/* Returns 1 when the whole struct was written. */
+/* Returns 1 when the whole struct was written and read back. */
 int save_write(const SaveData *data);
 
 /* Returns 1 when a valid save was read into data. */
 int save_read(SaveData *data);
+
+#ifdef SAVE_HOST_TEST
+/* PC tests can act like a missing or a full card. */
+void save_test_no_card(int on);
+void save_test_card_full(int on);
+#endif
 
 /* ---- Story side (implemented in story.c) ---- */
 void story_save_to(SaveData *data);

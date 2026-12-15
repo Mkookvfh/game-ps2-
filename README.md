@@ -41,6 +41,10 @@ When it saves:
 
 Autosave is quiet: it writes the card and shows no message, so it never covers a quest or a dialog. The message `SAVED TO MEMORY CARD` shows only when you press START yourself.
 
+Every write is read back and checked. If the card is missing, full or slow, the game keeps playing. Nothing freezes and the old save stays as it was. Autosave then stops and waits, so the game does not hammer a broken card. Press START again when the card is fixed: the screen says `SAVED TO MEMORY CARD` or `SAVE FAILED - CHECK CARD IN PORT 1`.
+
+If the save file itself is damaged at boot, the title screen says `SAVE FILE DAMAGED - A NEW WALK REPLACES IT`, and the bad file is not loaded.
+
 At start the game reads the card and shows a small title screen. Choose **CONTINUE** to go back to your saved walk (the screen shows the saved day and play time), or **NEW WALK** to begin again. Up and down move the choice, Cross confirms. If the card is empty or missing, the game goes straight to a new walk and saves nothing until a card answers.
 
 A save from another version does not load: the file has a checksum and a version number, and a broken or old file is refused without touching your walk.
@@ -68,6 +72,8 @@ If you come at the wrong hour, nobody is there. Press **L1** to rest on the spot
 - Circle: talk, pick up a herb, light a lamp, read a gate
 - L1: rest and pass the time
 - START: save now
+- SELECT: open the field journal
+The pad rumbles for a moment when a task is done, and again when a manual save works or fails.
 
 ## 🎯 Tasks, on‑screen text and ending
 
@@ -84,6 +90,17 @@ The game shows your task at all times:
 There are 32 tasks in a fixed chain, in six kinds: touch three gates, talk to a villager at the right hour, pick up herbs, flowers or lamps, gather any objects in a valley, stand in a valley after dark, and reach the next valley. Herbs, lamps and flowers grow back at the start of every day, so a task can always be finished.
 
 The last task sends you back to the shrine for a morning word with Mae. That plays the ending screen, `THE SEVEN VALLEYS WAKE`. Press Cross to walk again.
+
+## 📖 The field journal (SELECT)
+
+SELECT opens a page over the trail:
+
+- your play time, the day and the clock,
+- all seven valleys with `OPEN` or `LOCKED` and how many of their tasks are done,
+- a map of the whole trail with a gold mark for your place,
+- the task you are on, with its hint.
+
+The walk pauses while the page is open. SELECT, Cross or Circle closes it.
 
 ## ⏱️ Measured play time
 
@@ -117,16 +134,20 @@ make
 ```bash
 gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc tests/story_check.c src/save.c -lm -o /tmp/story_check
 cd /tmp && ./story_check
+
+gcc -std=gnu99 -O1 -DSAVE_HOST_TEST -I. -Isrc tests/save_check.c src/save.c src/story.c -lm -o /tmp/save_check
+cd /tmp && ./save_check
 ```
 
-The check validates every task, walks the full chain and round-trips the save struct. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
+The first check validates every task, walks the full chain and round-trips the save struct. The second check acts like a good card, a missing card, a full card, a short file, a changed byte and a file from another version. `-DSAVE_HOST_TEST` uses a plain `save.dat` file instead of the memory card.
 
 ## 📁 Layout
 
 - `src/scene3d.c` — the engine: sky and light by the hour, valley palettes, terrain, river, bridge, shrine, plants, 2D pixel sprites for the walker and the villagers (14x22 pixels, four leg frames: standing, two walk frames and a jump), bitmap font, title screen and HUD.
 - `src/story.c`, `src/story.h` — valleys, villager schedules, props, the 32 tasks and the ending text.
 - `src/save.c`, `src/save.h` — the save struct that both sides use, the checksum and the memory card file.
-- `tests/story_check.c` — host check for content, the task chain and the save format.
+- `tests/story_check.c` — host check for content and the task chain.
+- `tests/save_check.c` — host check for a missing card, a full card, a damaged file and another version.
 - `screenshots/` — frames taken from a software renderer, not from a real PS2.
 - `src/world.c`, `src/world.h` — old city/era data, not used by the current build.
 - `.github/workflows/build.yml` — PS2 ELF build.

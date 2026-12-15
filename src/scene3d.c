@@ -315,7 +315,8 @@ enum {
     GAME_PLAY = 0,
     GAME_WON = 1,     /* caught by the river */
     GAME_ENDING = 2,
-    GAME_TITLE = 3
+    GAME_TITLE = 3,
+    GAME_JOURNAL = 4
 };
 
 static int game_state = GAME_PLAY;
@@ -328,10 +329,22 @@ static int autosave_timer = 0;
 
 static int title_choice = 1;
 static int title_has_save = 0;
+static int boot_save_state = SAVE_STATE_NONE;
 static SaveData boot_save;
 static int up_prev = 0;
 static int down_prev = 0;
 static int start_prev = 0;
+static int select_prev = 0;
+
+/* Set when a card write failed: autosave stops until START tries again. */
+static int save_broken = 0;
+static int pending_save = 0;
+
+/* Rumble pulses */
+static int rumble_timer = 0;
+static int rumble_small = 0;
+static int rumble_large = 0;
+static int last_done_count = 0;
 
 static float player_x = 90.0f;
 static float player_y = 0.0f;
@@ -1567,6 +1580,7 @@ typedef struct {
     int up;
     int down;
     int save;
+    int journal;
 } InputFrame;
 
 static InputFrame read_input(void)
@@ -1581,6 +1595,7 @@ static InputFrame read_input(void)
     in.up = 0;
     in.down = 0;
     in.save = 0;
+    in.journal = 0;
 
     if(pad_ready && padGetState(0,0) == PAD_STATE_STABLE) {
         if(!analog_requested) {
@@ -1622,10 +1637,43 @@ static InputFrame read_input(void)
 
             if(!(pad.btns & PAD_START))
                 in.save = 1;
+
+            if(!(pad.btns & PAD_SELECT))
+                in.journal = 1;
         }
     }
 
     return in;
+}
+
+/* The frame input is read once and used by every screen. */
+static InputFrame frame_input;
+
+static void rumble_pulse(int small, int large, int frames)
+{
+    rumble_small = small;
+    rumble_large = large;
+    rumble_timer = frames;
+}
+
+static void rumble_update(void)
+{
+    static char act[6] = {0, 0, 0, 0, 0, 0};
+
+    if(!pad_ready || rumble_timer <= 0)
+        return;
+
+    rumble_timer--;
+
+    act[0] = (char)rumble_small;
+    act[1] = (char)rumble_large;
+
+    if(rumble_timer == 0) {
+        act[0] = 0;
+        act[1] = 0;
+    }
+
+    padSetActDirect(0, 0, act);
 }
 
 /* =========================================
@@ -1676,7 +1724,7 @@ static void enter_area(int area, float spawn_x)
    ========================================= */
 
 /* quiet = 1 for autosave: write the card, leave the screen alone */
-static void do_save(int quiet)
+static int do_save(int quiet)
 {
     SaveData data;
 
@@ -1689,13 +1737,21 @@ static void do_save(int quiet)
 
     int ok = save_write(&data);
 
-    if(quiet)
-        return;
+    save_broken = ok ? 0 : 1;
 
-    if(ok)
+    if(quiet)
+        return ok;
+
+    if(ok) {
         story_notice_set("SAVED TO MEMORY CARD");
-    else
-        story_notice_set("NO MEMORY CARD IN PORT 1");
+        rumble_pulse(1, 120, 10);
+    }
+    else {
+        story_notice_set("SAVE FAILED - CHECK CARD IN PORT 1");
+        rumble_pulse(1, 220, 24);
+    }
+
+    return ok;
 }
 
 static int do_load(void)
@@ -1872,8 +1928,42 @@ static void update_state(void)
     if(hint_timer > 0.0f)
         hint_timer -= 1.0f;
 
+    /* SELECT opens the field journal on the trail */
+    if(game_state == GAME_PLAY) {
+        if(frame_input.journal && !select_prev) {
+            select_prev = 1;
+            game_state = GAME_JOURNAL;
+            story_dialog_clear();
+            return;
+        }
+
+        select_prev = frame_input.journal;
+    }
+
+    /* The journal freezes the walk until it is closed */
+    if(game_state == GAME_JOURNAL) {
+        InputFrame in = frame_input;
+        int close = (in.journal && !select_prev) ||
+                    (in.jump && !cross_prev) ||
+                    (in.interact && !circle_prev);
+
+        if(close) {
+            game_state = GAME_PLAY;
+            cross_prev = 1;
+            circle_prev = 1;
+        }
+        else {
+            cross_prev = in.jump;
+            circle_prev = in.interact;
+        }
+
+        select_prev = in.journal;
+
+        return;
+    }
+
     if(game_state == GAME_TITLE) {
-        InputFrame in = read_input();
+        InputFrame in = frame_input;
 
         if(title_has_save) {
             if(in.up && !up_prev)
@@ -1935,7 +2025,7 @@ static void update_state(void)
     }
 
     if(game_state == GAME_ENDING) {
-        InputFrame in = read_input();
+        InputFrame in = frame_input;
 
         if(in.jump && !cross_prev) {
             cross_prev = 1;
@@ -2009,12 +2099,11 @@ static void draw_hud(GSGLOBAL *gs)
     }
 
     /* Controls */
-    panel_box(gs, 14.0f, 402.0f, 626.0f, 436.0f);
-    draw_text(
-        gs,
-        "D-PAD WALK  CROSS JUMP  R1 RUN  CIRCLE TALK  L1 REST  START SAVE",
-        26.0f, 412.0f, 1.4f, soft
-    );
+    panel_box(gs, 14.0f, 396.0f, 626.0f, 438.0f);
+    draw_text(gs, "D-PAD WALK   CROSS JUMP   R1 RUN",
+              26.0f, 404.0f, 1.4f, soft);
+    draw_text(gs, "CIRCLE TALK   L1 REST   START SAVE   SELECT JOURNAL",
+              26.0f, 420.0f, 1.4f, soft);
 
     /* Start hint */
     if(hint_timer > 0.0f && game_state == GAME_PLAY) {
@@ -2061,6 +2150,109 @@ static void draw_hud(GSGLOBAL *gs)
     }
 }
 
+/* =========================================
+   FIELD JOURNAL (SELECT)
+   ========================================= */
+
+static void draw_journal(GSGLOBAL *gs)
+{
+    const u64 gold = rgbs(250, 216, 110, 0x80);
+    const u64 white = rgbs(248, 248, 244, 0x80);
+    const u64 soft = rgbs(200, 216, 200, 0x80);
+    const u64 dim = rgbs(150, 168, 152, 0x80);
+    const u64 open_c = rgbs(120, 214, 142, 0x80);
+    const u64 shut_c = rgbs(226, 142, 118, 0x80);
+
+    char buf[96];
+
+    /* A solid page: nothing of the trail shows through */
+    rect(gs, 0.0f, 0.0f, SCREEN_W, SCREEN_H, rgbs(12, 20, 18, 0x80));
+    rect(gs, 6.0f, 6.0f, SCREEN_W - 6.0f, 10.0f, rgbs(146, 168, 138, 0x40));
+    rect(gs, 6.0f, SCREEN_H - 10.0f, SCREEN_W - 6.0f, SCREEN_H - 6.0f,
+         rgbs(146, 168, 138, 0x40));
+
+    /* Header */
+    panel_box(gs, 14.0f, 14.0f, 626.0f, 96.0f);
+    draw_text(gs, "FIELD JOURNAL", 28.0f, 22.0f, 2.2f, gold);
+
+    unsigned int secs = play_frames / 60u;
+
+    snprintf(buf, sizeof(buf), "PLAY %u:%02u", secs / 60u, secs % 60u);
+    draw_text(gs, buf, 340.0f, 24.0f, 1.6f, soft);
+    draw_text(gs, story_time_text(), 340.0f, 46.0f, 1.5f, soft);
+
+    snprintf(buf, sizeof(buf), "TASKS %d OF %d", story_done_count(),
+             story_total_count());
+    draw_text(gs, buf, 340.0f, 68.0f, 1.5f, gold);
+
+    /* Valleys */
+    panel_box(gs, 14.0f, 106.0f, 300.0f, 386.0f);
+
+    for(int i=0; i<story_area_count() && i<7; i++) {
+        float y = 120.0f + (float)i * 36.0f;
+        int open = story_area_open(i);
+
+        if(i == cur_area)
+            rect(gs, 20.0f, y - 4.0f, 25.0f, y + 12.0f, gold);
+
+        snprintf(buf, sizeof(buf), "%d %s", i + 1, story_area_info(i)->name);
+        draw_text(gs, buf, 32.0f, y, 1.4f, open ? white : dim);
+
+        snprintf(buf, sizeof(buf), "%d OF %d",
+                 story_area_task_done(i), story_area_task_total(i));
+        draw_text(gs, buf, 196.0f, y, 1.2f, soft);
+
+        draw_text(gs, open ? "OPEN" : "LOCKED", 246.0f, y, 1.2f,
+                  open ? open_c : shut_c);
+    }
+
+    /* Trail map */
+    panel_box(gs, 312.0f, 106.0f, 626.0f, 250.0f);
+    draw_text(gs, "THE TRAIL", 326.0f, 116.0f, 1.5f, gold);
+
+    float total = 0.0f;
+
+    for(int i=0; i<story_area_count(); i++)
+        total += story_area_info(i)->width;
+
+    float x = 330.0f;
+    float span = 272.0f;
+    float walk = 0.0f;
+
+    for(int i=0; i<story_area_count() && total > 0.0f; i++) {
+        float w = story_area_info(i)->width / total * span;
+
+        rect(gs, x, 170.0f, x + w - 3.0f, 188.0f,
+             (i == cur_area) ? rgbs(240, 200, 120, 0x60)
+                             : rgbs(78, 100, 84, 0x50));
+        x += w;
+    }
+
+    for(int i=0; i<cur_area; i++)
+        walk += story_area_info(i)->width;
+
+    walk += player_x;
+
+    if(total > 0.0f) {
+        float mx = 330.0f + (walk / total) * span;
+
+        rect(gs, mx - 3.0f, 162.0f, mx + 3.0f, 196.0f, gold);
+        draw_text(gs, "YOU", mx - 11.0f, 200.0f, 1.0f, gold);
+    }
+
+    draw_text(gs, "LEFT TO RIGHT: THE SEVEN VALLEYS", 326.0f, 226.0f, 1.1f, dim);
+
+    /* Current task */
+    panel_box(gs, 312.0f, 260.0f, 626.0f, 386.0f);
+    draw_text(gs, "NOW", 326.0f, 268.0f, 1.3f, dim);
+    draw_text_wrap(gs, story_quest_title(), 326.0f, 286.0f, 1.6f, 282.0f, white, 2);
+    draw_text_wrap(gs, story_quest_hint(), 326.0f, 322.0f, 1.3f, 282.0f, soft, 3);
+
+    /* Footer */
+    panel_box(gs, 14.0f, 396.0f, 626.0f, 436.0f);
+    draw_text(gs, "SELECT OR CROSS TO CLOSE", 26.0f, 406.0f, 1.4f, soft);
+}
+
 static void draw_title(GSGLOBAL *gs)
 {
     const u64 gold = rgbs(250, 220, 130, 0x80);
@@ -2093,6 +2285,11 @@ static void draw_title(GSGLOBAL *gs)
     else {
         draw_text_center(gs, "NEW WALK", 250.0f, 1.5f, gold);
         draw_text_center(gs, "PROGRESS IS SAVED ON THE MEMORY CARD", 286.0f, 1.2f, soft);
+    }
+
+    if(boot_save_state == SAVE_STATE_BROKEN) {
+        draw_text_center(gs, "SAVE FILE DAMAGED - A NEW WALK REPLACES IT",
+                         308.0f, 1.2f, rgbs(238, 158, 128, 0x80));
     }
 
     draw_text_center(gs, "MEMORY CARD IN PORT 1 - SLOT 1", 344.0f, 1.2f, dim);
@@ -2148,8 +2345,12 @@ int main(void)
 
         if(pman >= 0) {
             if(padInit(0) == 1) {
-                if(padPortOpen(0,0,padBuf) != 0)
+                if(padPortOpen(0,0,padBuf) != 0) {
+                    static char act_align[6] = {0, 1, -1, -1, -1, -1};
+
                     pad_ready = 1;
+                    padSetActAlign(0, 0, act_align);
+                }
             }
         }
     }
@@ -2174,7 +2375,8 @@ int main(void)
 
     save_init();
 
-    title_has_save = save_read(&boot_save);
+    boot_save_state = save_state();
+    title_has_save = (boot_save_state == SAVE_STATE_OK) && save_read(&boot_save);
     title_choice = title_has_save ? 0 : 1;
 
     reset_game();
@@ -2182,6 +2384,8 @@ int main(void)
 
     while(1) {
         InputFrame in = read_input();
+
+        frame_input = in;
 
         /* START: save now */
         if(in.save && !start_prev) {
@@ -2203,12 +2407,25 @@ int main(void)
             play_frames++;
             autosave_timer++;
 
-            /* Autosave after a quest, a new day, or every 60 seconds */
-            if(story_take_save_flag() || autosave_timer >= 3600) {
+            if(story_take_save_flag())
+                pending_save = 1;
+
+            /* Autosave after a quest, a new day, or every 60 seconds.
+               If a write failed, stop trying until START tries again. */
+            if(!save_broken && (pending_save || autosave_timer >= 3600)) {
                 autosave_timer = 0;
-                do_save(1);
+
+                if(do_save(1))
+                    pending_save = 0;
+            }
+
+            if(story_done_count() != last_done_count) {
+                last_done_count = story_done_count();
+                rumble_pulse(1, 190, 18);
             }
         }
+
+        rumble_update();
 
         update_camera();
         update_state();
@@ -2249,6 +2466,10 @@ int main(void)
 
             if(game_state == GAME_ENDING)
                 draw_ending(gs);
+            else if(game_state == GAME_JOURNAL) {
+                draw_hud(gs);
+                draw_journal(gs);
+            }
             else
                 draw_hud(gs);
         }

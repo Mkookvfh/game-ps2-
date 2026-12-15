@@ -608,6 +608,59 @@ int story_total_count(void)
     return MISSION_COUNT;
 }
 
+int story_task_count(void)
+{
+    return MISSION_COUNT;
+}
+
+const char *story_task_title_at(int index)
+{
+    if(index < 0 || index >= MISSION_COUNT)
+        return "";
+
+    return missions[index].title;
+}
+
+int story_task_done_at(int index)
+{
+    if(index < 0 || index >= MISSION_COUNT)
+        return 0;
+
+    return mission_done[index];
+}
+
+int story_task_area_at(int index)
+{
+    if(index < 0 || index >= MISSION_COUNT)
+        return 0;
+
+    return missions[index].area;
+}
+
+int story_area_task_done(int area)
+{
+    int total = 0;
+
+    for(int i=0; i<MISSION_COUNT; i++) {
+        if(missions[i].area == area && mission_done[i])
+            total++;
+    }
+
+    return total;
+}
+
+int story_area_task_total(int area)
+{
+    int total = 0;
+
+    for(int i=0; i<MISSION_COUNT; i++) {
+        if(missions[i].area == area)
+            total++;
+    }
+
+    return total;
+}
+
 int story_area_open(int index)
 {
     if(index <= 0)

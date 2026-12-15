@@ -39,16 +39,72 @@ unsigned int save_checksum(const SaveData *data)
 
 #define HOST_FILE "save.dat"
 
+static int host_no_card = 0;
+static int host_full = 0;
+
+void save_test_no_card(int on)
+{
+    host_no_card = on;
+}
+
+void save_test_card_full(int on)
+{
+    host_full = on;
+}
+
 int save_init(void)
 {
-    return 1;
+    return host_no_card ? 0 : 1;
+}
+
+/* 1 = one good file, 0 = no file, 2 = file there but unusable */
+static int host_decode(SaveData *data)
+{
+    SaveData tmp;
+    FILE *f;
+    int got;
+
+    if(host_no_card)
+        return SAVE_STATE_NONE;
+
+    f = fopen(HOST_FILE, "rb");
+
+    if(f == NULL)
+        return SAVE_STATE_NONE;
+
+    got = (fread(&tmp, sizeof(tmp), 1, f) == 1);
+
+    fclose(f);
+
+    if(!got)
+        return SAVE_STATE_BROKEN;
+
+    if(tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
+       tmp.bytes != (unsigned int)sizeof(SaveData))
+        return SAVE_STATE_BROKEN;
+
+    if(save_checksum(&tmp) != tmp.check)
+        return SAVE_STATE_BROKEN;
+
+    if(data != NULL)
+        *data = tmp;
+
+    return SAVE_STATE_OK;
+}
+
+int save_state(void)
+{
+    return host_decode(NULL);
 }
 
 int save_present(void)
 {
-    SaveData tmp;
+    return host_decode(NULL) == SAVE_STATE_OK;
+}
 
-    return save_read(&tmp);
+int save_read(SaveData *data)
+{
+    return host_decode(data) == SAVE_STATE_OK;
 }
 
 int save_write(const SaveData *data)
@@ -56,10 +112,25 @@ int save_write(const SaveData *data)
     SaveData tmp = *data;
     FILE *f;
 
+    if(host_no_card)
+        return 0;
+
     tmp.magic = SAVE_MAGIC;
     tmp.version = SAVE_VERSION;
     tmp.bytes = (unsigned int)sizeof(SaveData);
     tmp.check = save_checksum(&tmp);
+
+    /* A full card: only part of the file lands, like a real card. */
+    if(host_full) {
+        f = fopen(HOST_FILE, "wb");
+
+        if(f != NULL) {
+            fwrite(&tmp, 16, 1, f);
+            fclose(f);
+        }
+
+        return 0;
+    }
 
     f = fopen(HOST_FILE, "wb");
 
@@ -70,34 +141,11 @@ int save_write(const SaveData *data)
 
     fclose(f);
 
-    return ok;
-}
-
-int save_read(SaveData *data)
-{
-    SaveData tmp;
-    FILE *f = fopen(HOST_FILE, "rb");
-
-    if(f == NULL)
+    if(!ok)
         return 0;
 
-    int got = (fread(&tmp, sizeof(tmp), 1, f) == 1);
-
-    fclose(f);
-
-    if(!got)
-        return 0;
-
-    if(tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
-       tmp.bytes != (unsigned int)sizeof(SaveData))
-        return 0;
-
-    if(save_checksum(&tmp) != tmp.check)
-        return 0;
-
-    *data = tmp;
-
-    return 1;
+    /* Read back, so a half write never counts as a save. */
+    return host_decode(NULL) == SAVE_STATE_OK;
 }
 
 /* =========================================
@@ -216,31 +264,48 @@ static int write_icon(void)
     return wrote == (int)sizeof(icon);
 }
 
-int save_present(void)
+/* 1 = one good file, 0 = no file, 2 = file there but unusable */
+static int mc_decode(SaveData *data)
 {
     int fd;
     SaveData tmp;
 
     if(!save_init())
-        return 0;
+        return SAVE_STATE_NONE;
 
     fd = mcOpen(0, 0, SAVE_PATH, O_RDONLY);
 
     if(fd < 0)
-        return 0;
+        return SAVE_STATE_NONE;
 
     int got = mcRead(fd, &tmp, sizeof(tmp));
 
     mcClose(fd);
 
     if(got != (int)sizeof(tmp))
-        return 0;
+        return SAVE_STATE_BROKEN;
 
     if(tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
        tmp.bytes != (unsigned int)sizeof(SaveData))
-        return 0;
+        return SAVE_STATE_BROKEN;
 
-    return save_checksum(&tmp) == tmp.check;
+    if(save_checksum(&tmp) != tmp.check)
+        return SAVE_STATE_BROKEN;
+
+    if(data != NULL)
+        *data = tmp;
+
+    return SAVE_STATE_OK;
+}
+
+int save_state(void)
+{
+    return mc_decode(NULL);
+}
+
+int save_present(void)
+{
+    return mc_decode(NULL) == SAVE_STATE_OK;
 }
 
 int save_write(const SaveData *data)
@@ -260,8 +325,10 @@ int save_write(const SaveData *data)
 
     fd = mcOpen(0, 0, SAVE_PATH, O_WRONLY | O_CREAT);
 
-    if(fd < 0)
+    if(fd < 0) {
+        mc_state = -1;   /* try the card again next time */
         return 0;
+    }
 
     mcSeek(fd, 0, SEEK_SET);
 
@@ -269,46 +336,27 @@ int save_write(const SaveData *data)
 
     mcClose(fd);
 
-    if(wrote != (int)sizeof(tmp))
+    if(wrote != (int)sizeof(tmp)) {
+        mc_state = -1;
         return 0;
+    }
 
     /* The browser icon is written once, not on every save. */
     if(!icon_exists())
         write_icon();
+
+    /* Read it back: a full or failing card must not look saved. */
+    if(mc_decode(NULL) != SAVE_STATE_OK) {
+        mc_state = -1;
+        return 0;
+    }
 
     return 1;
 }
 
 int save_read(SaveData *data)
 {
-    SaveData tmp;
-    int fd;
-
-    if(!save_init())
-        return 0;
-
-    fd = mcOpen(0, 0, SAVE_PATH, O_RDONLY);
-
-    if(fd < 0)
-        return 0;
-
-    int got = mcRead(fd, &tmp, sizeof(tmp));
-
-    mcClose(fd);
-
-    if(got != (int)sizeof(tmp))
-        return 0;
-
-    if(tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
-       tmp.bytes != (unsigned int)sizeof(SaveData))
-        return 0;
-
-    if(save_checksum(&tmp) != tmp.check)
-        return 0;
-
-    *data = tmp;
-
-    return 1;
+    return mc_decode(data) == SAVE_STATE_OK;
 }
 
 #endif
